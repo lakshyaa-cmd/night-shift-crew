@@ -45,24 +45,24 @@ past ones), fixes what Sonar flags, and tells you honestly what went wrong."*
 - **25 Tirion + SonarQube**: Tirion visibly built it (session IDs in commit trailers `Tirion-Session: <id>`, `/review` on PRs, Vortex on); issues fixed visibly on PRs (Sonar PR decoration); gate green on real code.
 - **25 Omega**: real agents with roles handing typed work to each other (`defineCrew` + task `context`); each agent stage is its own durable step; 8-10h unattended run; readable timeline log; resume receipt.
 - **20 Tools together**: Sonar picks the work, Vortex checks every Tirion edit, `/review` decides which tests stay, PR quality gate + delta ledger accepts. Log a "verification chain" per PR.
-- **20 Would a team leave it running**: tests proven by sabotage, behaviour-safe fixes only, small PRs with reviewer-minutes, suspected bugs flagged not locked in, budget cap.
+- **20 Would a team leave it running**: tests proven by sabotage, behaviour-safe fixes only, small PRs with reviewer-minutes, suspected bugs flagged not locked in, hard hours/maxFiles stop.
 - **10 Video**.
-- Bonuses: **Best Morning Report** (AirPods; short + honest, "what went wrong" first). **Best social post** (Keychron). Star Omega repo for HomeView draw.
+- Bonuses: **Best Morning Report** (AirPods; short + honest, "what went wrong" first; GitHub issue + voice note). **Best social post** (Keychron). Star Omega repo for HomeView draw.
 
 ## Architecture (decided)
 One target file = one **work item**. Each agent stage is its **own durable step** (FileDurableRunStore is the source of truth; git is only used to clean a half-finished edit).
 
 1. **Scout**: SonarQube Cloud API → next file by (low coverage, many open issues); skips files on the skip list (FileMemoryStore).
-2. **Tester**: `tirion --prompt` writes tests for that file only. Keep a test only if it passes 3× in a row. Quick Sonar/Vortex check before handoff.
-3. **Saboteur**: plants 3-5 small mutations (flip operator, off-by-one, swap branch, change constant) in the source file, one at a time; tests that catch none are dropped. Records "caught X of Y". Restores the file after each.
+2. **Tester**: `tirion --prompt` writes tests for that file only (Vortex checks them inside Tirion). Keep a test only if it passes 3× in a row. Behaviour that looks wrong is reported as a suspected bug, not asserted.
+3. **Saboteur**: plants 3 small mutations (flip a comparison, ±1 a number, negate a condition) one at a time; tests that catch none are dropped. Records "caught X of Y". Restores with `git checkout -- <file>`.
 4. **Fixer**: `tirion --prompt` with the file's exact Sonar issue keys, **allowlisted behaviour-safe rules only** (e.g. unused vars/imports, `prefer-const`, redundant code, duplicate literals; decide final list in Phase 4). Full test suite before and after; may not touch tests.
-5. **Gatekeeper** (LLM agent): Tirion `/review` on the diff → push branch → open **one PR per file** on the fork → wait for CI Sonar analysis (poll by analysis ID, never rescan) → accept only if gate passes AND delta ledger improved (file coverage up, targeted issue keys closed via `api/issues/search?pullRequest=`). May send back to Fixer **once**. On fail: close PR, roll back, log reason.
-6. **Bug Time Machine**: mine chrono's git history for bug-fix commits touching the file; run the new tests against each fix's **parent** commit; report "would have caught N real bugs" with links.
-7. **Reporter**: "shift handover" → `runs/<date>/morning-report.md` + one-page HTML + GitHub issue + ~60s voice note (macOS `say -o handover.aiff`) + optional Discord webhook. Order: **What went wrong → Needs your attention (suspected bugs, unsure PRs) → What it did** (merge-first list, reviewer minutes, Sonar before/after, sabotage score, real bugs caught).
+5. **Gatekeeper** (LLM agent): Tirion `/review` on the diff → push branch → open **one PR per file** on the fork → wait for CI Sonar analysis (poll by analysis ID, never rescan) → accept only if gate passes AND delta ledger improved (file coverage up, targeted issue keys closed via `api/issues/search?pullRequest=`). On fail: close PR, log reason (no retry loop).
+6. **Bug Time Machine**: mine chrono's git history for up to 3 bug-fix commits touching the file; run the new tests against each fix's **parent** commit; report "would have caught N real bugs" with links.
+7. **Reporter**: "shift handover" → `runs/<date>/morning-report.md`, posted as one GitHub issue (that is the one-page dashboard) + ~60s voice note (macOS `say -o handover.aiff`). Order: **What went wrong → Needs your attention (suspected bugs, unsure PRs) → What it did** (merge-first list, reviewer minutes, Sonar before/after, sabotage score, real bugs caught).
 
-Cross-cutting: `nightshift.yml` (target repo, hours, max files, budget, rule allowlist, model); budget guard (hard $/call cap, graceful stop + report); timeline log `runs/<date>/timeline.log` one line per step: `time | agent | step | file | tirion_session | sha | sonar_analysis | duration | note`; handoff note from each agent to the next; **resume receipt** printed on restart (step, status skipped/resumed/re-run, checkpoint, time saved), `--dry-run` shows it without running.
+Cross-cutting: `nightshift.json` (targetRepoPath, targetRepoSlug, hours, maxFiles, ruleAllowlist; no yaml dependency); stop when hours or maxFiles is reached (no $ budget guard: Tirion is on a subscription and Gemini is free tier); timeline log `runs/<date>/timeline.log` one line per step: `time | agent | step | file | tirion_session | sha | sonar_analysis | duration | note`; handoff note from each agent to the next; **resume receipt** printed on every start (step, status done-skipped/re-run, time saved).
 
-Durability details: commit trailer `Night-Shift-Item: <id>` makes commits/PRs idempotent (check before creating); on resume remove stale `.git/index.lock`, `git checkout -- .` only for the unfinished step; Tirion exit 75 → retry, 143 → timeout, skip; save Tirion `session_id` in the step so `--resume` can continue.
+Durability details: commit trailer `Night-Shift-Item: <id>` makes commits/PRs idempotent (check before creating); on resume remove stale `.git/index.lock` and `git checkout -- .` the target, then re-run only the unfinished step from scratch (no Tirion `--resume`: a half-done step may be redone, finished steps never); Tirion exit 75 or rate limit → backoff + retry, 143 → skip file.
 
 ## Tools: verified facts
 **Tirion** (docs https://www.tirioncode.com/docs/): install `curl -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh | sh`.
@@ -85,5 +85,5 @@ TypeScript, Jest, ~18k lines in `src/`, MIT, ~327 bug-fix commits (149 since 202
 ## Schedule (IST)
 Dec 19-21 build (Phases 0-5) · Dec 21 afternoon dry run (Phase 6) · **Dec 21 night: 8-10h run** · Dec 22: video, 1-2 upstream PRs, social post, backup run (Phase 7) · Dec 23: submit with buffer (Phase 8).
 
-## Style
-User likes "ponytail" style: the smallest solution that fully works. Ask before big changes. Short, plain replies.
+## Style: PONYTAIL ULTRA (every session, every Tirion prompt)
+Smallest complete change. Before building anything, ask: does the need justify it? Push back and cut what it doesn't. Reuse what exists (Omega, Tirion, git, Jest, Sonar API) before writing code; no new dependency for a few lines; no options, wrappers or "for later" code. Never cut: the hard rules above, error handling that prevents data loss, secrets hygiene. End each reply with what was skipped and any risk. Short, plain replies.
