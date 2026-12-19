@@ -89,7 +89,7 @@ Dec 19-21 build (Phases 0-5) · Dec 21 afternoon dry run (Phase 6) · **Dec 21 n
 Write the smallest code that fully implements each feature. The features in this file are **decided: do not cut or shrink them** (the user reviewed a cut-down version and chose to keep the full plan). Reuse what exists (Omega, Tirion, git, Jest, Sonar API) before writing code; no new dependency for a few lines; no extra options or "for later" code beyond what is listed here. Never cut: the hard rules above, error handling that prevents data loss, secrets hygiene. Short, plain replies.
 
 ### Ponytail commands per phase (needs the full ponytail plugin installed in Claude Code on the Mac)
-- **Every session:** start with `/ponytail ultra`. Here it governs code size only and **never cuts decided features**.
+- **Every session:** start with `/ponytail full` (not ultra: ultra questions the request and would fight the decided feature list). It governs code size only and **never cuts decided features**.
 - **Phases 0-1:** `/ponytail-review` on the CI config before pushing.
 - **Phases 2-5:** `/ponytail-review` on each Tirion change before committing; `/ponytail-debt` at the end of each phase.
 - **End of Phase 5:** `/ponytail-audit` on the whole crew repo before the real run.
