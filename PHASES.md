@@ -8,7 +8,7 @@ Tirion prompts are run by the user in Tirion (with Vortex on), or headless:
 `tirion --cd ~/Desktop/Hackathons/"night shift"/night-shift-crew --prompt "<prompt>"`.
 After each Tirion prompt that changes code: run tests, commit with trailer `Tirion-Session: <id>`.
 Claude may refine a prompt before it runs (check Omega docs for exact API names) but does not write the crew code itself.
-**Ponytail ultra:** every prompt below ends with the line *"Smallest code that fully works; reuse Omega/Node/git built-ins; no new dependencies, options or abstractions."* Paste it if missing. If a step looks unjustified, cut it and note it in HANDOFF.md.
+**Ponytail:** add to every prompt: *"Smallest code that fully implements this; reuse Omega/Node/git built-ins; no extra dependencies or options beyond what's asked."* Do not drop any feature listed here.
 
 Status: ☐ = not started, ◐ = in progress, ☑ = done. Update the status line of the phase when you finish.
 
@@ -32,6 +32,7 @@ Steps:
    TIRION_VORTEX_CLOUD=eu      # or us, match your SonarQube Cloud region
    TIRION_VORTEX_ORGANIZATION= # same as SONAR_ORG
    TIRION_VORTEX_PROJECT=      # set per repo in Phase 1
+   DISCORD_WEBHOOK_URL=        # optional
    ```
 7. Star https://github.com/future-agi/omega (HomeView draw). Registration on WeMakeDevs ✔.
 
@@ -57,14 +58,17 @@ Steps:
 ---
 
 ## Phase 2: Crew skeleton + durability (via Tirion)  ☐
-**Goal:** an Omega crew with 7 placeholder agents that runs as durable steps, logs a timeline, survives kill -9, and prints a resume receipt. **Who:** Tirion writes, Claude reviews. **Time:** 3-4 h.
+**Goal:** an Omega crew with 7 placeholder agents that runs as durable steps, logs a timeline, survives kill -9, and prints a resume receipt. **Who:** Tirion writes, Claude reviews. **Time:** 4-5 h.
 Before prompting, the Claude session reads Omega docs (quickstart, durable runs, defineCrew, FileMemoryStore) and fixes exact API names in the prompts below.
 
 Tirion prompts (run in order, test + commit after each):
-1. *"Create a TypeScript Node 22 ESM project night-shift-crew: @future-agi/omega-core, vitest with v8 coverage (lcov). Run TS with `node --experimental-strip-types` (no tsx). Load ../.env with Node's `--env-file`. Folders src/, test/, runs/. .gitignore: .env, node_modules, coverage, runs/*/state. Scripts: test, coverage, crew. Add nightshift.json {targetRepoPath, targetRepoSlug, hours, maxFiles, ruleAllowlist} read with JSON.parse; fail fast with a clear message if a field is missing."*
-2. *"Add src/timeline.ts: one function log(event) that appends a line `ISO time | agent | step | file | tirionSession | sha | sonarAnalysis | durationMs | note` to runs/<YYYY-MM-DD>/timeline.log. One small test."*
-3. *"Using Omega's DurableRunController, DurableRunWorker and FileDurableRunStore (store in runs/state), model one work item (a target file) as separate durable steps: scout, test, sabotage, fix, gate, timeMachine, report. Each step is a placeholder agent that sleeps 20s and returns a typed result; each receives earlier steps' outputs as context and logs a one-line handoff note. Loop over work items until hours or maxFiles is reached. Finished steps must never run again after a restart. On every start print a resume receipt (item, step, done-skipped / re-run), remove a stale .git/index.lock in the target repo and `git checkout -- .` there before re-running an unfinished step."*
-4. *"Add a test that simulates a crash mid-step and checks that finished steps are skipped on restart. Keep src/ coverage ≥80%."*
+1. *"Create a TypeScript Node 22 project (ESM, strict) named night-shift-crew. Add @future-agi/omega-core, vitest with v8 coverage (lcov reporter), tsx, yaml, dotenv (load ../.env). Folders: src/, test/, runs/ (gitignored except a .gitkeep). Add .gitignore with .env, node_modules, coverage, runs/*/state. Add npm scripts: test, coverage, crew (tsx src/main.ts), crew:dry (--dry-run)."*
+2. *"Add src/config.ts that loads and validates nightshift.yml with fields: targetRepoPath, targetRepoSlug, baseBranch, hours, maxFiles, budgetUsd, model, ruleAllowlist (string[]), sabotageMutants (number). Create a sample nightshift.yml. Unit-test validation."*
+3. *"Add src/log/timeline.ts: append-only writer for runs/<YYYY-MM-DD>/timeline.log, one line per event: ISO time | agent | step | file | tirionSession | sha | sonarAnalysis | durationMs | note. Also a JSONL twin for machines. Unit-test it."*
+4. *"Using Omega's DurableRunController, DurableRunWorker and FileDurableRunStore (store in runs/state), model one work item (a target file) as separate durable steps: scout, test, sabotage, fix, gate, timeMachine, report. Each step is a placeholder agent that sleeps 20s and returns a typed result object; each step receives the previous steps' outputs as context and writes a one-line handoff note to the timeline. Process work items in a loop until hours or maxFiles is reached. Completed steps must never run again after a restart."*
+5. *"On startup, read the durable store and print a 'resume receipt' table (work item, step, status: done-skipped / resumed / pending, checkpoint id, time saved). With --dry-run print it and exit. Also clean a stale .git/index.lock in the target repo and discard uncommitted changes only if the in-progress step was interrupted."*
+6. *"Add a budget guard: every model or Tirion call reports cost; when cumulative cost exceeds budgetUsd, finish the current step, mark the run 'stopped: budget' and go to the report step."*
+7. *"Add tests for resume logic (simulate a crash mid-step) and the budget guard. Coverage of src/ should be ≥80%."*
 
 Manual check (pull-the-plug): `npm run crew`, wait for step 3 of item 1, `kill -9`, `npm run crew:dry` shows receipt, `npm run crew` continues without re-running done steps.
 **Done when:** pull-the-plug check passes twice; tests green; crew repo Sonar gate green on main.
@@ -75,11 +79,11 @@ Manual check (pull-the-plug): `npm run crew`, wait for step 3 of item 1, `kill -
 ## Phase 3: Scout, Tester, Saboteur (via Tirion)  ☐
 **Goal:** real work: pick a file, write tests that pass 3×, prove they catch planted bugs. **Time:** 5-6 h.
 Tirion prompts:
-1. *"Add src/sonar.ts: three functions over SonarQube Cloud Web API with global fetch and SONAR_TOKEN: fileCoverage(projectKey, opts) via api/measures/component_tree, issues(projectKey, file, pullRequest?) via api/issues/search, gateStatus(projectKey, pullRequest) via api/qualitygates/project_status. Retry on 429/5xx with backoff. Test with one recorded fixture each."*
+1. *"Add src/sonar/client.ts for SonarQube Cloud Web API (token from env): getFileMeasures(projectKey, branch|pullRequest) for coverage and uncovered_lines per file, searchIssues(projectKey, file, pullRequest?), getAnalysis/qualityGateStatus(analysisId or pullRequest). Retry with backoff on 429/5xx. Unit-test with recorded fixtures."*
 2. *"Implement the Scout agent: rank chrono source files by (low coverage, many open issues), skip files in an Omega FileMemoryStore skip-list, skip locale files already >90% covered, return {file, coverage, issueKeys}."*
-3. *"Add src/tirion.ts: one function runTirion(prompt, dir) that spawns `tirion --prompt <prompt> --format result-json --prompt-permission-mode fail-on-ask --timeout 900 --cd <dir>` (Vortex env vars come from .env), returns {text, sessionId, ok}. Exit 75 or a rate-limit message: wait with backoff and retry (max 3). Exit 143: return ok=false. Test with a fake tirion script."*
+3. *"Add src/tirion.ts: a wrapper that runs `tirion --prompt … --format result-json --prompt-permission-mode fail-on-ask --timeout N --cd <dir>` with Vortex env vars, parses final_text/outcome/session_id/usage, retries once on exit 75, treats 143 as timeout, stores session_id in the durable step so --resume can continue. Unit-test with a fake tirion binary."*
 4. *"Implement the Tester agent: call Tirion to write a Jest test file for the chosen source file only (never edit source). Rules for the prompt: no mocking of the module under test, assert documented behaviour, one describe per exported function. Run that test file 3 times; drop failing/flaky cases (ask Tirion to remove them, then re-run). If a test exposes behaviour that contradicts docs/types/comments, do not lock it in: record it as a 'suspected bug' with evidence."*
-5. *"Implement the Saboteur agent: apply 3 simple regex mutations to the source file one at a time (flip a comparison operator, +1 on a numeric literal, negate an if condition), run the new test file, record which were caught, restore with `git checkout -- <file>`. If no mutant is caught, drop the test file. Output {caught, of}."*
+5. *"Implement the Saboteur agent: apply sabotageMutants simple mutations to the source file one at a time (flip comparison, +1/-1 on numeric literal, negate condition, swap && and ||, return early), run the new tests, record which mutants were caught, restore the file exactly (verify with git diff). Tests that catch nothing are removed. Output caughtX/ofY."*
 **Done when:** on 3 real chrono files the crew produces passing tests with sabotage scores, no source changes left behind, timeline readable.
 **Handoff:** sample scores, Tirion avg time/cost per file, failure modes seen.
 
@@ -90,7 +94,8 @@ Tirion prompts:
 First (Claude): from Phase 1 issue stats, pick 3-5 behaviour-safe rule keys for `ruleAllowlist` (e.g. unused imports/vars, prefer-const, redundant boolean, duplicate string literal). Confirm with user.
 Tirion prompts:
 1. *"Implement the Fixer agent: given the file and its open Sonar issue keys filtered by ruleAllowlist, call Tirion with the exact issue list and the rule descriptions. Fixer may not edit test files (reject the diff if it does). Run the full chrono test suite before and after; if anything fails, revert and record why."*
-2. *"Implement the Gatekeeper agent (Omega LLM role): run `tirion --mode ask --prompt '/review'` on the diff and log its verdict; create branch night-shift/<file-slug>, commit with trailers Night-Shift-Item and Tirion-Session (skip if a commit with that Night-Shift-Item exists), push, open a PR on the fork via the GitHub REST API with global fetch (reuse an existing PR for that branch). Poll gateStatus for the PR with backoff, max 15 min. Accept only if the gate passes AND file coverage rose AND the targeted issue keys are closed; otherwise close the PR and log why. Log one delta-ledger line: coverage before→after, issues closed, gate, PR link, reviewer minutes (≈ changed lines / 20, min 1)."*
+2. *"Implement the Gatekeeper agent (LLM role with Omega): run `tirion --mode ask` /review on the diff, create branch night-shift/<file-slug>, commit with trailers Night-Shift-Item and Tirion-Session, push, open a PR on lakshyaa-cmd/chrono (idempotent: reuse existing PR for the item). Wait for the CI Sonar analysis of that PR (poll by pullRequest, backoff, max 15 min). Accept only if quality gate passes AND file coverage rose AND targeted issue keys are closed. If not, send back to Fixer once with the findings; on second failure close the PR, record reason. Write a delta-ledger entry: before/after coverage, issues closed, gate, links."*
+3. *"Add 'reviewer minutes' estimate per PR (lines changed, files, sabotage score, gate) and a confidence level."*
 **Done when:** 2 real PRs on the fork with Sonar decoration green; one deliberately bad change gets rejected and logged.
 **Handoff:** PR links, rejection example, timings per file (needed to size the night run).
 
@@ -99,9 +104,10 @@ Tirion prompts:
 ## Phase 5: Bug Time Machine + Reporter (via Tirion)  ☐
 **Goal:** proof against real past bugs, and the morning report. **Time:** 4-5 h.
 Tirion prompts:
-1. *"Implement the Time Machine agent: find commits in chrono's history touching the file whose message matches /fix|bug/i (needs `git fetch --depth=2000`), for up to 3 of them check out the parent commit in a temporary git worktree, copy in the new test file, run it; a failing test there that passes on HEAD = 'would have caught this bug'. Record commit links. Clean up worktrees."*
-2. *"Implement the Reporter: write runs/<date>/morning-report.md, at most one screen, sections in order: What went wrong (crashes recovered, files given up, tests dropped, mutants missed, rate-limit waits, with reasons) · Needs your attention (suspected bugs, rejected PRs) · What it did (PRs sorted by reviewer minutes, coverage before→after, issues closed, sabotage totals, real past bugs caught). Post it as one GitHub issue 'Night shift handover <date>' on the fork (update if it exists). Then turn the first two sections into ~150 spoken words and run `say -o runs/<date>/handover.aiff`."*
-**Done when:** a 3-file run produces the report, the issue and the voice note; Time Machine finds ≥1 real bug or reports honestly none.
+1. *"Implement the Time Machine agent: find commits in chrono's history touching the file whose message matches /fix|bug/i (needs `git fetch --depth=2000`), for up to 5 of them check out the parent commit in a temporary git worktree, copy in the new test file, run it; a failing test there that passes on HEAD = 'would have caught this bug'. Record commit links. Clean up worktrees."*
+2. *"Implement the Reporter: write runs/<date>/morning-report.md and a self-contained morning-report.html with sections in this order: What went wrong (crashes recovered, files given up, tests dropped, mutants missed, rate-limit stalls, with reasons) · Needs your attention (suspected bugs, low-confidence PRs) · What it did (merge-first list sorted by reviewer minutes, Sonar before/after ledger, sabotage totals, real bugs caught, resume timeline). Max one screen above the fold. Also open/update one GitHub issue 'Night shift handover <date>' on the fork with the markdown."*
+3. *"Generate a ~60 second spoken handover script from the report (plain sentences, what went wrong first) and save handover.aiff with macOS `say -o`. Optional: post a short summary + links to DISCORD_WEBHOOK_URL if set."*
+**Done when:** a 3-file run produces all report outputs; voice note sounds fine; Time Machine finds ≥1 real bug or reports honestly none.
 **Handoff:** sample report path, Time Machine results.
 
 ---
@@ -109,7 +115,7 @@ Tirion prompts:
 ## Phase 6: Dry run, hardening, the real night  ☐  (Dec 21)
 **Goal:** a clean 8-10 h unattended run logged in runs/. **Time:** afternoon + night.
 1. 1-hour dry run on Gemini free tier: watch rate limits, cost, per-file time. Fix only blockers (via Tirion).
-2. Set `nightshift.json`: hours 9, maxFiles from measured throughput.
+2. Set `nightshift.yml`: hours 9, maxFiles from measured throughput, budgetUsd cap.
 3. Mac: plugged in, `caffeinate -dimsu npm run crew` (prevents sleep). No touching it.
 4. During the run, once: `kill -9` and restart (record screen) to prove resume inside the real log.
 5. Morning: check report, commit runs/<date>/ to the crew repo (not the state store).
