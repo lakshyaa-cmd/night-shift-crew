@@ -24,7 +24,7 @@ past ones), fixes what Sonar flags, and tells you honestly what went wrong."*
 | Local clones | `night shift/night-shift-crew/` and `night shift/chrono/` |
 | Secrets | `night shift/.env` (never commit; `.env` is in `.gitignore`) |
 
-`.env` keys: `GEMINI_API_KEY`, `SONAR_TOKEN`, `SONAR_ORG`, plus `TIRION_VORTEX_*` (see below).
+`.env` keys: `GEMINI_API_KEY` (Omega agents only; Tirion uses the ChatGPT sign-in), `SONAR_TOKEN`, `SONAR_ORG`, plus `TIRION_VORTEX_*` (see below).
 
 ## HARD RULES (breaking one = disqualified or big point loss)
 1. **Tirion writes the crew's code.** Tirion (Sonar's coding agent) must be the *main* AI tool.
@@ -71,7 +71,7 @@ JSON: `final_text`, `outcome`, `session_id`, `usage`. Exit: 0 ok, 1 failed/refus
 Provider key: named in `$TIRION_HOME/config/user-settings.toml` (or `TIRION_SETTINGS_PATH`). Login options include ChatGPT sign-in, API key, Ollama.
 **Vortex** (SonarQube inside Tirion): Guide → Verify → Solve. Headless env: `TIRION_VORTEX_TOKEN`, `TIRION_VORTEX_CLOUD` (eu|us), `TIRION_VORTEX_ORGANIZATION`, `TIRION_VORTEX_PROJECT`. Preflight `tirion vortex status || exit 1`. Pre-existing issues are *context*, so pass issue keys explicitly in Fixer prompts.
 **Omega** (https://github.com/future-agi/omega, docs `docs/public-docs/`, cookbook `examples/cookbook/`): `npm install @future-agi/omega-core`; agents = `{name, instructions, model: "vendor:model"}`; `runAgent`; `defineCrew` (tasks with agent, description, expectedOutput, `context`); `DurableRunController` + `DurableRunWorker` + `FileDurableRunStore`; `FileMemoryStore`; OTel tracing. Model string for Gemini: check docs (e.g. `google:<model>`). **Verify API names against the docs before prompting Tirion.**
-**Models**: Omega agents use a free **Gemini API key** (AI Studio); keep their calls light, add backoff + retry. Tirion: try ChatGPT sign-in (user has ChatGPT Go), else the Gemini key.
+**Models** (decided 2026-12-19): **Tirion runs on the user's ChatGPT Go subscription** (signed in with ChatGPT, model **GPT-6 Luna**, Tirion v0.5.0). The **Gemini API key is only for the Omega agents**; keep their calls light, add backoff + retry. Subscription usage caps may throttle Tirion during the long run: treat rate-limit failures as retry-later (backoff), log them under "what went wrong", and size maxFiles from the Phase 6 dry run.
 
 ## SonarQube setup rules (from judge review)
 - Use **CI-based analysis** (GitHub Actions) with `sonar.javascript.lcov.reportPaths=coverage/lcov.info`; turn **Automatic Analysis off** (it imports no coverage).

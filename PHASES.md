@@ -16,8 +16,8 @@ Status: ☐ = not started, ◐ = in progress, ☑ = done. Update the status line
 ## Phase 0: Accounts and machine setup  ☐
 **Goal:** everything needed to build is in place. **Who:** user, Claude guides. **Time:** 30 min.
 Steps:
-1. Tirion installed ✔ (2026-12-19). Open it, log in (try "Sign in with ChatGPT"; else Gemini key). Run `tirion doctor`.
-2. Gemini API key from https://aistudio.google.com/apikey.
+1. Tirion installed ✔ (2026-12-19), signed in with ChatGPT (Go plan), model GPT-6 Luna ✔. Run `tirion doctor`.
+2. Gemini API key from https://aistudio.google.com/apikey (for the Omega agents only).
 3. SonarQube Cloud: sign up with GitHub → organization for `lakshyaa-cmd`; My Account › Security → token.
 4. `node -v` ≥ 22.18 (else `brew install node@22`).
 5. Clone both repos into `~/Desktop/Hackathons/night shift/`:
