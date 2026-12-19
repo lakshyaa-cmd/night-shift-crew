@@ -43,7 +43,7 @@ Steps:
 
 ---
 
-## Phase 1: SonarQube + CI on both repos  ◐ (Vortex + New Code setting left)
+## Phase 1: SonarQube + CI on both repos  ☑ (Vortex check skipped by user; recheck before Phase 3)
 **Goal:** both repos analysed by SonarQube Cloud in CI with coverage; gates green on default branch. **Who:** Claude writes config (allowed: config, not crew code), user clicks in SonarQube UI. **Time:** 2-3 h.
 Steps:
 1. SonarQube Cloud: import both repos; for each, **Administration › Analysis Method → turn Automatic Analysis OFF**.
