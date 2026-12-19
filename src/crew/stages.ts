@@ -1,0 +1,180 @@
+import {
+  agent, createOmega, createProviderFromModel, DurableRunController, DurableRunWorker,
+  FileDurableRunStore, tool,
+  type JsonObject, type ModelRequest, type OmegaAgent,
+} from "@future-agi/omega-core";
+import { functionModel } from "@future-agi/omega-core/testing";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import type { NightshiftConfig } from "../config.js";
+import { appendTimelineEvent, runDirFor } from "../log/timeline.js";
+
+export const STAGES = ["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"] as const;
+export type Stage = (typeof STAGES)[number];
+export interface Handoff { item: string; file: string; previous: { stage: Stage; output: unknown }[] }
+export interface ScoutResult { file: string; note: string }
+export interface TestResult { tests: string; note: string }
+export interface SabotageResult { caught: number; total: number; note: string }
+export interface FixResult { fixed: string[]; note: string }
+export interface GateResult { accepted: boolean; note: string }
+export interface TimeMachineResult { bugsCaught: number; note: string }
+export interface ReportResult { report: string; note: string }
+type StageResult = ScoutResult | TestResult | SabotageResult | FixResult | GateResult | TimeMachineResult | ReportResult;
+
+export interface CrewOptions {
+  config: NightshiftConfig;
+  runsDir?: string;
+  stateDir?: string;
+  delayMs?: number;
+  now?: () => Date;
+  workerId?: string;
+  failStage?: { item: string; stage: Stage };
+}
+
+function makeScriptedModel() {
+  return functionModel({
+    id: "scripted",
+    respond: (request: ModelRequest) => {
+      const result = [...request.messages].reverse().find((message) => message.role === "tool");
+      if (result) return { content: typeof result.content === "string" ? result.content : JSON.stringify(result.content) };
+      const selected = request.tools[0];
+      const input = [...request.messages].reverse().find((message) => message.role === "user")?.content;
+      if (!selected || typeof input !== "string") throw new Error("Expected a tool and JSON handoff");
+      return { content: "", toolCalls: [{ id: `call-${request.agent.id}`, name: selected.name, arguments: { handoff: input } }] };
+    },
+  });
+}
+
+function placeholder(stage: Stage, file: string): StageResult {
+  switch (stage) {
+    case "scout": return { file: "placeholder.ts", note: "placeholder scout selected file" };
+    case "test": return { tests: `placeholder tests for ${file}`, note: "placeholder tests" };
+    case "sabotage": return { caught: 0, total: 0, note: "placeholder sabotage" };
+    case "fix": return { fixed: [], note: "placeholder fix" };
+    case "gate": return { accepted: false, note: "placeholder gate" };
+    case "timeMachine": return { bugsCaught: 0, note: "placeholder time machine" };
+    case "report": return { report: "placeholder report", note: "placeholder report" };
+  }
+}
+
+function createStageAgents(model: string, delayMs: number, runDir: string, now: () => Date, failStage?: CrewOptions["failStage"]): OmegaAgent[] {
+  return STAGES.map((stage) => {
+    const stageTool = tool({
+      name: `${stage}_work`,
+      description: `Perform ${stage} and return its result as JSON.`,
+      inputSchema: { handoff: "string" },
+      execute: async ({ handoff }: { handoff: string }) => {
+        const data = JSON.parse(handoff) as Handoff;
+        if (failStage?.item === data.item && failStage.stage === stage) throw new Error("injected stage failure");
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        const result = placeholder(stage, data.file);
+        await appendTimelineEvent(runDir, { agent: stage, step: stage, file: data.file, note: `handoff ${data.item}: ${stage} complete` }, now);
+        return result as unknown as JsonObject;
+      },
+    });
+    return agent({
+      id: `night-shift-${stage}`,
+      name: `Night Shift ${stage}`,
+      instructions: `You are the ${stage} stage. Call your one tool exactly once with the supplied handoff, then answer with its JSON result.`,
+      model,
+      tools: [stageTool],
+    });
+  });
+}
+
+function scoutFile(record: { output?: { content?: unknown } } | undefined): string {
+  const output = parseResult(record?.output?.content);
+  return output && typeof output === "object" && "file" in output && typeof output.file === "string" ? output.file : "pending.ts";
+}
+
+function parseResult(content: unknown): unknown {
+  if (typeof content !== "string") return content;
+  try { return JSON.parse(content) as unknown; } catch { return content; }
+}
+
+async function loadStartTime(path: string, now: () => Date): Promise<Date> {
+  await mkdir(dirname(path), { recursive: true });
+  try {
+    const date = new Date(await readFile(path, "utf8"));
+    if (!Number.isFinite(date.getTime())) throw new Error(`Invalid persisted start time: ${path}`);
+    return date;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    const date = now();
+    try { await writeFile(path, date.toISOString(), { flag: "wx" }); }
+    catch (writeError) {
+      if ((writeError as NodeJS.ErrnoException).code !== "EEXIST") throw writeError;
+      return loadStartTime(path, now);
+    }
+    return date;
+  }
+}
+
+export async function runCrew(options: CrewOptions): Promise<void> {
+  const runsDir = options.runsDir ?? "runs";
+  const stateDir = options.stateDir ?? join(runsDir, "state");
+  const now = options.now ?? (() => new Date());
+  const delayMs = options.delayMs ?? 20_000;
+  if (delayMs < 0) throw new Error("delayMs must not be negative");
+  const started = await loadStartTime(join(stateDir, "start-time"), now);
+  const runDir = runDirFor(runsDir, started);
+  const store = new FileDurableRunStore(join(stateDir, "runs.json"));
+  const model = options.config.model === "scripted" ? makeScriptedModel() : createProviderFromModel(options.config.model);
+  const agents = createStageAgents(model.id, delayMs, runDir, now, options.failStage);
+  const app = createOmega({ providers: [model], agents, journal: false });
+  const controller = new DurableRunController({ runtime: app.runtime, store });
+  const maxTime = options.config.hours * 60 * 60 * 1000;
+  await new DurableRunWorker({ controller, workerId: options.workerId ?? "night-shift-worker", maxRuns: 1, idleTimeoutMs: 50, recoverStaleAfterMs: 1 }).run();
+
+  for (let itemNo = 1; itemNo <= options.config.maxFiles && now().getTime() - started.getTime() < maxTime; itemNo += 1) {
+    const item = `item-${itemNo}`;
+    let records = await store.list();
+    const itemRecords = records.filter((record) => record.metadata?.item === item);
+    const failed = itemRecords.find((record) => record.status === "failed");
+    if (failed) {
+      if (!failed.metadata?.gaveUpLogged) {
+        const stage = String(failed.metadata?.stage ?? "unknown");
+        const input = JSON.parse(failed.input.input as string) as Handoff;
+        await appendTimelineEvent(runDir, { agent: stage, step: stage, file: input.file, note: `gave up: ${stage} failed: ${failed.error ?? "unknown error"}` }, now);
+        await store.update(failed.id, { metadata: { ...failed.metadata, gaveUpLogged: true } });
+      }
+      continue;
+    }
+    if (STAGES.every((stage) => itemRecords.some((record) => record.metadata?.stage === stage && record.status === "succeeded"))) continue;
+    let file = scoutFile(itemRecords.find((record) => record.metadata?.stage === "scout" && record.status === "succeeded"));
+    for (const stage of STAGES) {
+      if (now().getTime() - started.getTime() >= maxTime) break;
+      records = await store.list();
+      const succeeded = records.filter((record) => record.metadata?.item === item && record.status === "succeeded");
+      const completed = succeeded.find((record) => record.metadata?.stage === stage);
+      if (completed) continue;
+      const previous = STAGES.slice(0, STAGES.indexOf(stage)).flatMap((prior) => {
+        const record = succeeded.find((entry) => entry.metadata?.stage === prior);
+        return record ? [{ stage: prior, output: parseResult(record.output?.content) }] : [];
+      });
+      const handoff: Handoff = { item, file, previous };
+      const selectedAgent = agents[STAGES.indexOf(stage)]!;
+      const submitted = await controller.submitIfAbsent(
+        selectedAgent.spec,
+        { input: JSON.stringify(handoff) },
+        (runs) => runs.some((run) => run.metadata?.item === item && run.metadata?.stage === stage),
+        { metadata: { item, stage } },
+      );
+      if (submitted?.status !== "succeeded") {
+        await new DurableRunWorker({ controller, workerId: options.workerId ?? "night-shift-worker", maxRuns: 1, recoverStaleAfterMs: 60_000 }).run();
+      }
+      let stageRun = (await store.list()).find((run) => run.metadata?.item === item && run.metadata?.stage === stage);
+      const toolFailure = stageRun?.output?.toolResults.find((result) => !result.ok);
+      if (stageRun?.status === "succeeded" && toolFailure) {
+        stageRun = await store.update(stageRun.id, { status: "failed", error: toolFailure.error ?? "stage tool failed" });
+      }
+      if (stageRun?.status === "failed") {
+        await appendTimelineEvent(runDir, { agent: stage, step: stage, file, note: `gave up: ${stage} failed: ${stageRun.error ?? "unknown error"}` }, now);
+        await store.update(stageRun.id, { metadata: { ...stageRun.metadata, gaveUpLogged: true } });
+        break;
+      }
+      if (stageRun?.status !== "succeeded") throw new Error(`Stage ${stage} did not succeed for ${item}`);
+      if (stage === "scout") file = scoutFile(stageRun);
+    }
+  }
+}
