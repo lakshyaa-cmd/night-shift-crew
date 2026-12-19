@@ -1,0 +1,89 @@
+# Night Shift Crew: context for every session
+
+Read this file first, then `PHASES.md`, then the latest entry in `HANDOFF.md`.
+Work only on the phase the user names. When you finish, append to `HANDOFF.md`.
+
+## What we are building
+Entry for the WeMakeDevs **Night Shift** hackathon (https://www.wemakedevs.org/hackathons/nightshift).
+**Submissions close Wed 2026-12-23, 11:59 PM IST.** Solo entrant: lakshya (GitHub `lakshyaa-cmd`).
+
+**Night Shift Crew**: a team of Omega agents that works overnight on a real open-source repo
+(our fork of `wanasit/chrono`). For each weak file it writes tests, *proves* they catch bugs,
+fixes safe SonarQube issues, and opens one small PR that SonarQube has approved.
+By morning it leaves an honest "shift handover" report.
+
+Pitch: *"Overnight, it writes tests that provably catch bugs (planted ones and your repo's real
+past ones), fixes what Sonar flags, and tells you honestly what went wrong."*
+
+## Repos and folders
+| What | Where |
+|---|---|
+| Crew code (this repo) | `github.com/lakshyaa-cmd/night-shift-crew` (public, branch `main`) |
+| Target repo | `github.com/lakshyaa-cmd/chrono` (public fork, branch `master`) |
+| Local root on the Mac | `~/Desktop/Hackathons/night shift/` |
+| Local clones | `night shift/night-shift-crew/` and `night shift/chrono/` |
+| Secrets | `night shift/.env` (never commit; `.env` is in `.gitignore`) |
+
+`.env` keys: `GEMINI_API_KEY`, `SONAR_TOKEN`, `SONAR_ORG`, plus `TIRION_VORTEX_*` (see below).
+
+## HARD RULES (breaking one = disqualified or big point loss)
+1. **Tirion writes the crew's code.** Tirion (Sonar's coding agent) must be the *main* AI tool.
+   Claude sessions write specs, Tirion prompts, config (CI YAML, sonar properties), docs and reviews,
+   and do **not** hand-write crew source code. Run the prompts in `PHASES.md` through Tirion
+   (interactive, or `tirion --prompt`). Every other AI tool used (Claude) is listed in README.
+2. **Omega runs the agents** (`@future-agi/omega-core`, TypeScript, Node 22.18+).
+3. **SonarQube Cloud** on the repo with the **quality gate passing on `main`**, on real code with real coverage.
+4. Repo public and started during the hackathon (it was: 2026-12-19).
+5. `runs/` holds a timestamped log of **≥6 consecutive hours unattended**. Answering an agent counts as touching it.
+6. **Pull-the-plug test**: kill mid-job, restart, it resumes from the last saved step and redoes no finished work. Judges rerun this.
+7. Demo video **≤3 min**: Tirion building it, agents working, pull-the-plug test. Plus feedback form.
+8. No employer code or secrets. Keys only in `.env`.
+9. Never mark Sonar issues "Accepted"/"Won't fix" to pass a gate. Never weaken or skip tests.
+10. Fixer never edits test files; Tester never edits source files.
+
+## Rubric (100) and how we earn it
+- **25 Tirion + SonarQube**: Tirion visibly built it (session IDs in commit trailers `Tirion-Session: <id>`, `/review` on PRs, Vortex on); issues fixed visibly on PRs (Sonar PR decoration); gate green on real code.
+- **25 Omega**: real agents with roles handing typed work to each other (`defineCrew` + task `context`); each agent stage is its own durable step; 8-10h unattended run; readable timeline log; resume receipt.
+- **20 Tools together**: Sonar picks the work, Vortex checks every Tirion edit, `/review` decides which tests stay, PR quality gate + delta ledger accepts. Log a "verification chain" per PR.
+- **20 Would a team leave it running**: tests proven by sabotage, behaviour-safe fixes only, small PRs with reviewer-minutes, suspected bugs flagged not locked in, budget cap.
+- **10 Video**.
+- Bonuses: **Best Morning Report** (AirPods; short + honest, "what went wrong" first). **Best social post** (Keychron). Star Omega repo for HomeView draw.
+
+## Architecture (decided)
+One target file = one **work item**. Each agent stage is its **own durable step** (FileDurableRunStore is the source of truth; git is only used to clean a half-finished edit).
+
+1. **Scout**: SonarQube Cloud API → next file by (low coverage, many open issues); skips files on the skip list (FileMemoryStore).
+2. **Tester**: `tirion --prompt` writes tests for that file only. Keep a test only if it passes 3× in a row. Quick Sonar/Vortex check before handoff.
+3. **Saboteur**: plants 3-5 small mutations (flip operator, off-by-one, swap branch, change constant) in the source file, one at a time; tests that catch none are dropped. Records "caught X of Y". Restores the file after each.
+4. **Fixer**: `tirion --prompt` with the file's exact Sonar issue keys, **allowlisted behaviour-safe rules only** (e.g. unused vars/imports, `prefer-const`, redundant code, duplicate literals; decide final list in Phase 4). Full test suite before and after; may not touch tests.
+5. **Gatekeeper** (LLM agent): Tirion `/review` on the diff → push branch → open **one PR per file** on the fork → wait for CI Sonar analysis (poll by analysis ID, never rescan) → accept only if gate passes AND delta ledger improved (file coverage up, targeted issue keys closed via `api/issues/search?pullRequest=`). May send back to Fixer **once**. On fail: close PR, roll back, log reason.
+6. **Bug Time Machine**: mine chrono's git history for bug-fix commits touching the file; run the new tests against each fix's **parent** commit; report "would have caught N real bugs" with links.
+7. **Reporter**: "shift handover" → `runs/<date>/morning-report.md` + one-page HTML + GitHub issue + ~60s voice note (macOS `say -o handover.aiff`) + optional Discord webhook. Order: **What went wrong → Needs your attention (suspected bugs, unsure PRs) → What it did** (merge-first list, reviewer minutes, Sonar before/after, sabotage score, real bugs caught).
+
+Cross-cutting: `nightshift.yml` (target repo, hours, max files, budget, rule allowlist, model); budget guard (hard $/call cap, graceful stop + report); timeline log `runs/<date>/timeline.log` one line per step: `time | agent | step | file | tirion_session | sha | sonar_analysis | duration | note`; handoff note from each agent to the next; **resume receipt** printed on restart (step, status skipped/resumed/re-run, checkpoint, time saved), `--dry-run` shows it without running.
+
+Durability details: commit trailer `Night-Shift-Item: <id>` makes commits/PRs idempotent (check before creating); on resume remove stale `.git/index.lock`, `git checkout -- .` only for the unfinished step; Tirion exit 75 → retry, 143 → timeout, skip; save Tirion `session_id` in the step so `--resume` can continue.
+
+## Tools: verified facts
+**Tirion** (docs https://www.tirioncode.com/docs/): install `curl -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh | sh`.
+Headless: `tirion --prompt "…" --format result-json --prompt-permission-mode fail-on-ask --timeout 900 --cd <dir>`; `-p` repeatable; `--prompt @file`; `--access`; `--mode ask` (read-only); `--allow-network`; `--resume <session_id>`.
+JSON: `final_text`, `outcome`, `session_id`, `usage`. Exit: 0 ok, 1 failed/refused, 2 bad flag, 3 unknown id, 75 provider lost (retry), 130/143 cancelled/timeout.
+Provider key: named in `$TIRION_HOME/config/user-settings.toml` (or `TIRION_SETTINGS_PATH`). Login options include ChatGPT sign-in, API key, Ollama.
+**Vortex** (SonarQube inside Tirion): Guide → Verify → Solve. Headless env: `TIRION_VORTEX_TOKEN`, `TIRION_VORTEX_CLOUD` (eu|us), `TIRION_VORTEX_ORGANIZATION`, `TIRION_VORTEX_PROJECT`. Preflight `tirion vortex status || exit 1`. Pre-existing issues are *context*, so pass issue keys explicitly in Fixer prompts.
+**Omega** (https://github.com/future-agi/omega, docs `docs/public-docs/`, cookbook `examples/cookbook/`): `npm install @future-agi/omega-core`; agents = `{name, instructions, model: "vendor:model"}`; `runAgent`; `defineCrew` (tasks with agent, description, expectedOutput, `context`); `DurableRunController` + `DurableRunWorker` + `FileDurableRunStore`; `FileMemoryStore`; OTel tracing. Model string for Gemini: check docs (e.g. `google:<model>`). **Verify API names against the docs before prompting Tirion.**
+**Models**: Omega agents use a free **Gemini API key** (AI Studio); keep their calls light, add backoff + retry. Tirion: try ChatGPT sign-in (user has ChatGPT Go), else the Gemini key.
+
+## SonarQube setup rules (from judge review)
+- Use **CI-based analysis** (GitHub Actions) with `sonar.javascript.lcov.reportPaths=coverage/lcov.info`; turn **Automatic Analysis off** (it imports no coverage).
+- Set `sonar.sources` / `sonar.tests` / `sonar.test.inclusions` so tests are not counted as source.
+- chrono: New Code = **reference branch** `master` at the fork point so legacy issues don't fail the gate; PR decoration on.
+- Crew repo: its own tests + lcov so its gate passes on real code.
+
+## Target: chrono facts
+TypeScript, Jest, ~18k lines in `src/`, MIT, ~327 bug-fix commits (149 since 2022), 162 test files. Coverage not yet measured: measure in Phase 1. Fallbacks if coverage is too high: `jkbrzt/rrule`, `krisk/Fuse`.
+
+## Schedule (IST)
+Dec 19-21 build (Phases 0-5) · Dec 21 afternoon dry run (Phase 6) · **Dec 21 night: 8-10h run** · Dec 22: video, 1-2 upstream PRs, social post, backup run (Phase 7) · Dec 23: submit with buffer (Phase 8).
+
+## Style
+User likes "ponytail" style: the smallest solution that fully works. Ask before big changes. Short, plain replies.
