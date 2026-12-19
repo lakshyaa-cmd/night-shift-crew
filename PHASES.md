@@ -14,7 +14,7 @@ Status: ☐ = not started, ◐ = in progress, ☑ = done. Update the status line
 
 ---
 
-## Phase 0: Accounts and machine setup  ☐
+## Phase 0: Accounts and machine setup  ☑
 **Goal:** everything needed to build is in place. **Who:** user, Claude guides. **Time:** 30 min.
 Steps:
 1. Tirion installed ✔ (2026-12-19), signed in with ChatGPT (Go plan), model GPT-6 Luna ✔. Run `tirion doctor`.
