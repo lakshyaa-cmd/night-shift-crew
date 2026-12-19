@@ -32,13 +32,15 @@ past ones), fixes what Sonar flags, and tells you honestly what went wrong."*
    and do **not** hand-write crew source code. Run the prompts in `PHASES.md` through Tirion
    (interactive, or `tirion --prompt`). Every other AI tool used (Claude) is listed in README.
 2. **Omega runs the agents** (`@future-agi/omega-core`, TypeScript, Node 22.18+).
-3. **SonarQube Cloud** on the repo with the **quality gate passing on `main`**, on real code with real coverage.
-4. Repo public and started during the hackathon (it was: 2026-12-19).
+3. **SonarQube Cloud** on the repo with **the event's quality gate passing on `main`**, on real code with real coverage. The rules don't name the gate, so use SonarQube Cloud's built-in default **"Sonar way"**, untouched: never create a custom gate, never change or weaken it, never change its conditions to get green. (Ask in the WeMakeDevs Discord to confirm; if organizers name a different gate, use that.)
+4. Repo public, with an **open-source LICENSE (MIT, added 2026-12-19)**, a **README** and **no committed secrets**. Code, agents and SonarQube projects must be created during the hackathon (Dec 17-23); repo started 2026-12-19.
 5. `runs/` holds a timestamped log of **≥6 consecutive hours unattended**. Answering an agent counts as touching it.
 6. **Pull-the-plug test**: kill mid-job, restart, it resumes from the last saved step and redoes no finished work. Judges rerun this.
 7. Demo video **≤3 min**: Tirion building it, agents working, pull-the-plug test. Plus feedback form.
 8. No employer code or secrets. Keys only in `.env`.
 9. Never mark Sonar issues "Accepted"/"Won't fix" to pass a gate. Never weaken or skip tests.
+11. **Nothing faked or staged** (disqualification): never hand-edit, trim or regenerate anything in `runs/`; the pull-the-plug in the video is a real kill of a real run; the project is new, not recycled.
+12. Solo team: lakshya is on one team only. Register the team and star Omega before close.
 10. Fixer never edits test files; Tester never edits source files.
 
 ## Rubric (100) and how we earn it

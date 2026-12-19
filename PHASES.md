@@ -36,6 +36,8 @@ Steps:
    ```
 7. Star https://github.com/future-agi/omega (HomeView draw). Registration on WeMakeDevs ✔.
 
+8. LICENSE (MIT) and a README stub are already in the crew repo ✔. Check `git log` shows no `.env` ever committed.
+
 **Done when:** `tirion doctor` passes, `node -v` ≥ 22.18, `.env` filled, both repos cloned.
 **Handoff:** note Tirion login method, Sonar region, any blockers.
 
@@ -45,6 +47,7 @@ Steps:
 **Goal:** both repos analysed by SonarQube Cloud in CI with coverage; gates green on default branch. **Who:** Claude writes config (allowed: config, not crew code), user clicks in SonarQube UI. **Time:** 2-3 h.
 Steps:
 1. SonarQube Cloud: import both repos; for each, **Administration › Analysis Method → turn Automatic Analysis OFF**.
+   Quality gate: leave both projects on the default **"Sonar way"** gate (Project Settings › Quality Gate). Do not create or edit a gate. Post in the WeMakeDevs Discord help channel: "Which quality gate is 'the event's SonarQube quality gate', Sonar way?" and record the answer in HANDOFF.md.
 2. Add GitHub secret `SONAR_TOKEN` to both repos.
 3. **chrono**: add `sonar-project.properties` (`sonar.projectKey`, `sonar.organization`, `sonar.sources=src`, `sonar.tests=src,test`, `sonar.test.inclusions=**/*.test.ts,**/*.spec.ts,test/**`, `sonar.exclusions` for tests, `sonar.javascript.lcov.reportPaths=coverage/lcov.info`) and `.github/workflows/sonar.yml` (on push to master + pull_request: `npm ci`, `npx jest --coverage`, SonarQube scan action). Adjust paths to chrono's real layout.
 4. chrono New Code definition: **Reference branch = master**. Confirm PR decoration is on (GitHub App).
@@ -132,4 +135,4 @@ Tirion prompts:
 5. README: what it does, agent roles, how to run, the pull-the-plug test, other AI tools used (Claude for planning/specs/review).
 
 ## Phase 8: Submit  ☐  (Dec 23, before 11:59 PM IST, aim for noon)
-Checklist: public repo + README · SonarQube Cloud link, gate green on main · runs/ log ≥6h · video link · feedback form (Tirion + Omega) · social post links · Omega starred. Submit on the WeMakeDevs project page.
+Checklist: public repo + MIT LICENSE + README (no secrets: run a quick secrets scan of git history) · SonarQube Cloud link, gate green on main · runs/ log ≥6h · video link · feedback form (Tirion + Omega) · social post links · Omega starred. Submit on the WeMakeDevs project page.
