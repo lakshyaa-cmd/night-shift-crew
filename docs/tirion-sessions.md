@@ -6,7 +6,7 @@ Every change to the crew's source and tests (`src/`, `test/`) was written by Tir
 TZ=Asia/Kolkata git log --date=format-local:'%Y-%m-%d %H:%M' --format='%h|%(trailers:key=Tirion-Session,valueonly)|%ad|%s' main
 ```
 
-| Commit | Tirion session | Date (IST) | Change | Files |
+| Commit | Tirion session | Date (IST) | Change | Source, test and script files (config and package files not listed) |
 |---|---|---|---|---|
 | 9b197ca | `sess_056890748785fc41` | 2026-12-20 03:55 | feat: scaffold strict ESM TypeScript project with Omega and Vitest coverage | `src/main.ts`, `test/main.test.ts` |
 | ef938ac | `sess_76dfd36172de06bc` | 2026-12-20 03:57 | feat: load and validate nightshift.yml config | `src/config.ts`, `test/config.test.ts` |
