@@ -1,6 +1,6 @@
 import {
-  agent, createOmega, createProviderFromModel, DurableRunController, DurableRunWorker,
-  FileDurableRunStore, tool,
+  agent, createOmega, createProviderFromModel, createSpendBudgetLedger, createSpendBudgetedModelProvider,
+  DurableRunController, DurableRunWorker, FileDurableRunStore, tool,
   type JsonObject, type ModelRequest, type OmegaAgent,
 } from "@future-agi/omega-core";
 import { functionModel } from "@future-agi/omega-core/testing";
@@ -11,12 +11,13 @@ import { dirname, join, resolve } from "node:path";
 import type { NightshiftConfig } from "../config.js";
 import { appendTimelineEvent, runDirFor } from "../log/timeline.js";
 import { buildReceipt, formatReceipt, hasResumedStage, resumedStageNames } from "./receipt.js";
+import { appendSpend, modelSpendHook, nightSpentUsd, stageSpentUsd } from "./budget.js";
 
 const execFileAsync = promisify(execFile);
 
 export const STAGES = ["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"] as const;
 export type Stage = (typeof STAGES)[number];
-export interface Handoff { item: string; file: string; previous: { stage: Stage; output: unknown }[] }
+export interface Handoff { item: string; file: string; previous: { stage: Stage; output: unknown }[]; stopped?: "budget" }
 export interface ScoutResult { file: string; note: string }
 export interface TestResult { tests: string; note: string }
 export interface SabotageResult { caught: number; total: number; note: string }
@@ -34,6 +35,7 @@ export interface CrewOptions {
   now?: () => Date;
   workerId?: string;
   failStage?: { item: string; stage: Stage };
+  stageCostUsd?: number;
 }
 
 function makeScriptedModel() {
@@ -62,7 +64,7 @@ function placeholder(stage: Stage, file: string): StageResult {
   }
 }
 
-function createStageAgents(model: string, delayMs: number, runDir: string, now: () => Date, failStage?: CrewOptions["failStage"]): OmegaAgent[] {
+function createStageAgents(model: string, delayMs: number, runDir: string, stateDir: string, now: () => Date, failStage?: CrewOptions["failStage"], stageCostUsd = 0): OmegaAgent[] {
   return STAGES.map((stage) => {
     const stageTool = tool({
       name: `${stage}_work`,
@@ -71,9 +73,10 @@ function createStageAgents(model: string, delayMs: number, runDir: string, now: 
       execute: async ({ handoff }: { handoff: string }) => {
         const data = JSON.parse(handoff) as Handoff;
         if (failStage?.item === data.item && failStage.stage === stage) throw new Error("injected stage failure");
+        if (stageCostUsd) await appendSpend(stateDir, { at: now().toISOString(), source: "tool", item: data.item, stage, usd: stageCostUsd });
         await new Promise((resolve) => setTimeout(resolve, delayMs));
         const result = placeholder(stage, data.file);
-        await appendTimelineEvent(runDir, { agent: stage, step: stage, file: data.file, note: `handoff ${data.item}: ${stage} complete` }, now);
+        await appendTimelineEvent(runDir, { agent: stage, step: stage, file: data.file, note: `handoff ${data.item}: ${stage} complete; cost $${(await stageSpentUsd(stateDir, data.item, stage)).toFixed(2)}, total $${(await nightSpentUsd(stateDir)).toFixed(2)}` }, now);
         return result as unknown as JsonObject;
       },
     });
@@ -125,8 +128,14 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   const runDir = runDirFor(runsDir, started);
   const store = new FileDurableRunStore(join(stateDir, "runs.json"));
   const model = options.config.model === "scripted" ? makeScriptedModel() : createProviderFromModel(options.config.model);
-  const agents = createStageAgents(model.id, delayMs, runDir, now, options.failStage);
-  const app = createOmega({ providers: [model], agents, journal: false });
+  const spendContext = { item: "-", stage: "-" };
+  const provider = options.config.model === "scripted" ? model : createSpendBudgetedModelProvider(model, createSpendBudgetLedger({
+    policy: { maxRunUsd: options.config.budgetUsd, mode: "block" },
+    initialSpend: { inputTokens: 0, outputTokens: 0, totalTokens: 0, usd: await nightSpentUsd(stateDir) },
+    onSettle: modelSpendHook(stateDir, () => spendContext),
+  }));
+  const agents = createStageAgents(model.id, delayMs, runDir, stateDir, now, options.failStage, options.stageCostUsd);
+  const app = createOmega({ providers: [provider], agents, journal: false });
   const controller = new DurableRunController({ runtime: app.runtime, store });
   const maxTime = options.config.hours * 60 * 60 * 1000;
   const rows = buildReceipt(await store.list());
@@ -151,12 +160,27 @@ export async function runCrew(options: CrewOptions): Promise<void> {
     await execFileAsync("git", ["checkout", "--", "."], { cwd: target });
     await appendTimelineEvent(runDir, { agent: "crew", step: "cleanup", note: `restored interrupted work: ${resumedStageNames(rows)}` }, now);
   }
-  await new DurableRunWorker({ controller, workerId: options.workerId ?? "night-shift-worker", maxRuns: 1, idleTimeoutMs: 50, recoverStaleAfterMs: 1 }).run();
+  const unfinished = (await store.list()).find((record) => record.status === "running" || record.status === "queued");
+  if (unfinished) Object.assign(spendContext, { item: String(unfinished.metadata?.item ?? "-"), stage: String(unfinished.metadata?.stage ?? "-") });
+  if (await nightSpentUsd(stateDir) <= options.config.budgetUsd) {
+    await new DurableRunWorker({ controller, workerId: options.workerId ?? "night-shift-worker", maxRuns: 1, idleTimeoutMs: 50, recoverStaleAfterMs: 1 }).run();
+  }
 
+  let budgetLogged = false;
+  const logBudget = async (spent: number): Promise<void> => {
+    if (budgetLogged) return;
+    budgetLogged = true;
+    await appendTimelineEvent(runDir, { agent: "crew", step: "budget", note: `stopped: budget ($${spent.toFixed(2)} of $${options.config.budgetUsd.toFixed(2)})` }, now);
+  };
   for (let itemNo = 1; itemNo <= options.config.maxFiles && now().getTime() - started.getTime() < maxTime; itemNo += 1) {
     const item = `item-${itemNo}`;
     let records = await store.list();
     const itemRecords = records.filter((record) => record.metadata?.item === item);
+    const itemStartSpent = await nightSpentUsd(stateDir);
+    if (itemStartSpent > options.config.budgetUsd && itemRecords.length === 0) {
+      await logBudget(itemStartSpent);
+      return;
+    }
     const failed = itemRecords.find((record) => record.status === "failed");
     if (failed) {
       if (!failed.metadata?.gaveUpLogged) {
@@ -167,20 +191,26 @@ export async function runCrew(options: CrewOptions): Promise<void> {
       }
       continue;
     }
-    if (STAGES.every((stage) => itemRecords.some((record) => record.metadata?.stage === stage && record.status === "succeeded"))) continue;
     let file = scoutFile(itemRecords.find((record) => record.metadata?.stage === "scout" && record.status === "succeeded"));
+    let budgetStopped = itemStartSpent > options.config.budgetUsd;
     for (const stage of STAGES) {
       if (now().getTime() - started.getTime() >= maxTime) break;
       records = await store.list();
+      const spent = await nightSpentUsd(stateDir);
+      if (spent > options.config.budgetUsd) {
+        budgetStopped = true;
+        await logBudget(spent);
+        if (stage !== "report") continue;
+      }
       const succeeded = records.filter((record) => record.metadata?.item === item && record.status === "succeeded");
-      const completed = succeeded.find((record) => record.metadata?.stage === stage);
-      if (completed) continue;
+      if (succeeded.some((record) => record.metadata?.stage === stage)) continue;
       const previous = STAGES.slice(0, STAGES.indexOf(stage)).flatMap((prior) => {
         const record = succeeded.find((entry) => entry.metadata?.stage === prior);
         return record ? [{ stage: prior, output: parseResult(record.output?.content) }] : [];
       });
-      const handoff: Handoff = { item, file, previous };
+      const handoff: Handoff = { item, file, previous, ...(budgetStopped && stage === "report" ? { stopped: "budget" as const } : {}) };
       const selectedAgent = agents[STAGES.indexOf(stage)]!;
+      Object.assign(spendContext, { item, stage });
       const submitted = await controller.submitIfAbsent(
         selectedAgent.spec,
         { input: JSON.stringify(handoff) },
@@ -202,6 +232,12 @@ export async function runCrew(options: CrewOptions): Promise<void> {
       }
       if (stageRun?.status !== "succeeded") throw new Error(`Stage ${stage} did not succeed for ${item}`);
       if (stage === "scout") file = scoutFile(stageRun);
+      const totalAfterStage = await nightSpentUsd(stateDir);
+      if (totalAfterStage > options.config.budgetUsd) {
+        budgetStopped = true;
+        await logBudget(totalAfterStage);
+      }
     }
+    if (budgetStopped || await nightSpentUsd(stateDir) > options.config.budgetUsd) return;
   }
 }

@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { agent, createOmega, DurableRunController, FileDurableRunStore, tool, type DurableRunRecord, type ModelRequest } from "@future-agi/omega-core";
 import { functionModel } from "@future-agi/omega-core/testing";
 import { runCrew } from "../src/crew/stages.js";
+import { nightSpentUsd } from "../src/crew/budget.js";
 import { buildReceipt, dryRun, formatReceipt } from "../src/crew/receipt.js";
 
 const execFile = promisify(execFileCallback);
@@ -53,10 +54,10 @@ async function testConfig(root: string) {
   return { ...baseConfig, targetRepoPath: await initTarget(root) };
 }
 
-function spawnCrew(root: string, delayMs: number) {
+function spawnCrew(root: string, delayMs: number, stageCostUsd = 0) {
   const configPath = join(root, "nightshift.yml");
   const runsDir = join(root, "runs");
-  const code = `import { runCrew } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/crew/stages.ts")).href)}; import { loadConfig } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/config.ts")).href)}; await runCrew({ config: loadConfig(${JSON.stringify(configPath)}), runsDir: ${JSON.stringify(runsDir)}, stateDir: ${JSON.stringify(join(runsDir, "state"))}, delayMs: ${delayMs} });`;
+  const code = `import { runCrew } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/crew/stages.ts")).href)}; import { loadConfig } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/config.ts")).href)}; await runCrew({ config: loadConfig(${JSON.stringify(configPath)}), runsDir: ${JSON.stringify(runsDir)}, stateDir: ${JSON.stringify(join(runsDir, "state"))}, delayMs: ${delayMs}, stageCostUsd: ${stageCostUsd} });`;
   const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", code], {
     cwd: root,
     env: { ...process.env, OMEGA_HOME: join(root, "omega") },
@@ -250,11 +251,81 @@ describe("durable work item stages", () => {
     const dateDir = [started.getFullYear(), String(started.getMonth() + 1).padStart(2, "0"), String(started.getDate()).padStart(2, "0")].join("-");
     const log = await readFile(join(root, "runs", dateDir, "timeline.log"), "utf8");
     for (const stage of ["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"]) {
-      expect(log.split("\n").filter((line) => line.endsWith(`handoff item-1: ${stage} complete`))).toHaveLength(1);
+      expect(log.split("\n").filter((line) => line.includes(`handoff item-1: ${stage} complete; cost $`))).toHaveLength(1);
     }
     expect(log).toContain("removed stale .git/index.lock");
     expect(log).toContain("restored interrupted work: item-1/sabotage");
   }, 45_000);
+
+  it("stops over budget after sabotage, runs only the report, and does not resume completed work", async () => {
+    const root = await tempDir();
+    const config = { ...baseConfig, targetRepoPath: await initTarget(root), budgetUsd: 0.05, maxFiles: 2 };
+    const options = { config, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, stageCostUsd: 0.02, now: () => new Date("2026-12-20T12:00:00.000Z") };
+    await runCrew(options);
+    const store = new FileDurableRunStore(join(root, "runs/state/runs.json"));
+    const records = await store.list();
+    expect(records.map((record) => record.metadata?.stage)).toEqual(["scout", "test", "sabotage", "report"]);
+    expect(JSON.parse(records[3]!.input.input as string)).toMatchObject({ stopped: "budget" });
+    const logPath = join(root, "runs/2026-12-20/timeline.log");
+    const log = await readFile(logPath, "utf8");
+    expect(log.split("\n").filter((line) => line.includes("stopped: budget"))).toHaveLength(1);
+    expect(log).toContain("stopped: budget ($0.06 of $0.05)");
+    expect((await readFile(join(root, "runs/state/spend.jsonl"), "utf8")).trim().split("\n")).toHaveLength(4);
+    expect(log).toContain("handoff item-1: sabotage complete; cost $0.02, total $0.06");
+    expect(records.filter((record) => record.status === "succeeded").map((record) => record.metadata?.stage)).toEqual(["scout", "test", "sabotage", "report"]);
+    await runCrew(options);
+    const after = await store.list();
+    expect(after).toEqual(records);
+    const restartedLog = await readFile(logPath, "utf8");
+    expect(restartedLog.split("\n").filter((line) => line.includes("stopped: budget"))).toHaveLength(2);
+  });
+
+  it("persists killed tool spend and includes it when enforcing the restarted budget", async () => {
+    const root = await tempDir();
+    await symlink(join(repoRoot, "node_modules"), join(root, "node_modules"), "dir");
+    const target = await initTarget(root);
+    await writeFile(join(root, "nightshift.yml"), [
+      `targetRepoPath: ${target}`, "targetRepoSlug: lakshyaa-cmd/chrono", "baseBranch: master",
+      "hours: 1", "maxFiles: 2", "budgetUsd: 0.05", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "",
+    ].join("\n"));
+    const first = spawnCrew(root, 1_500, 0.02);
+    const spendPath = join(root, "runs/state/spend.jsonl");
+    const store = new FileDurableRunStore(join(root, "runs/state/runs.json"));
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline) {
+      const lines = (await readFile(spendPath, "utf8").catch(() => "")).trim().split("\n");
+      const records = await store.list();
+      if (lines.length >= 2 && records.some((record) => record.metadata?.stage === "test" && record.status === "running")) break;
+      if (first.child.exitCode !== null || first.child.signalCode !== null) throw new Error(`Crew exited early: ${first.output()}`);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect((await readFile(spendPath, "utf8")).trim().split("\n")).toHaveLength(2);
+    const firstExit = once(first.child, "close");
+    expect(first.child.kill("SIGKILL")).toBe(true);
+    expect(await firstExit).toMatchObject([null, "SIGKILL"]);
+
+    const restarted = spawnCrew(root, 1_500, 0.02);
+    const [code, signal] = await once(restarted.child, "close") as [number | null, NodeJS.Signals | null];
+    expect({ code, signal, output: restarted.output() }).toMatchObject({ code: 0, signal: null });
+    const lines = (await readFile(spendPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as { item: string; stage: string; usd: number });
+    expect(lines.filter((line) => line.item === "item-1" && line.stage === "test")).toHaveLength(2);
+    expect(await nightSpentUsd(join(root, "runs/state"))).toBe(0.08);
+    const records = await store.list();
+    expect(records.map((record) => record.metadata?.stage)).toEqual(["scout", "test", "report"]);
+    expect(JSON.parse(records[2]!.input.input as string)).toMatchObject({ stopped: "budget" });
+    const started = new Date(await readFile(join(root, "runs/state/start-time"), "utf8"));
+    const dateDir = [started.getFullYear(), String(started.getMonth() + 1).padStart(2, "0"), String(started.getDate()).padStart(2, "0")].join("-");
+    expect(await readFile(join(root, "runs", dateDir, "timeline.log"), "utf8")).toContain("stopped: budget ($0.06 of $0.05)");
+  }, 45_000);
+
+  it("stays under budget and runs all seven stages without a budget line", async () => {
+    const root = await tempDir();
+    const config = { ...baseConfig, targetRepoPath: await initTarget(root), budgetUsd: 1 };
+    await runCrew({ config, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, stageCostUsd: 0.02, now: () => new Date("2026-12-20T12:00:00.000Z") });
+    const records = await new FileDurableRunStore(join(root, "runs/state/runs.json")).list();
+    expect(records.map((record) => record.metadata?.stage)).toEqual(["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"]);
+    expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).not.toContain("stopped: budget");
+  });
 
   it("rejects a target without a .git directory", async () => {
     const root = await tempDir();
