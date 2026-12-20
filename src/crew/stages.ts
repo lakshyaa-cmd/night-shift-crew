@@ -10,13 +10,13 @@ import { promisify } from "node:util";
 import { dirname, join, resolve } from "node:path";
 import type { NightshiftConfig } from "../config.js";
 import { appendTimelineEvent, runDirFor } from "../log/timeline.js";
-import { buildReceipt, formatReceipt, hasResumedStage, resumedStageNames } from "./receipt.js";
+import { buildReceipt, formatReceipt, resumedStageNames } from "./receipt.js";
+import { STAGES, type Stage } from "./stage-names.js";
+export { STAGES, type Stage } from "./stage-names.js";
 import { appendSpend, modelSpendHook, nightSpentUsd, stageSpentUsd } from "./budget.js";
 
 const execFileAsync = promisify(execFile);
 
-export const STAGES = ["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"] as const;
-export type Stage = (typeof STAGES)[number];
 export interface Handoff { item: string; file: string; previous: { stage: Stage; output: unknown }[]; stopped?: "budget" }
 export interface ScoutResult { file: string; note: string }
 export interface TestResult { tests: string; note: string }
@@ -156,13 +156,14 @@ export async function runCrew(options: CrewOptions): Promise<void> {
     await rm(lock);
     await appendTimelineEvent(runDir, { agent: "crew", step: "cleanup", note: "removed stale .git/index.lock" }, now);
   }
-  if (hasResumedStage(rows)) {
+  const resumed = resumedStageNames(rows);
+  if (resumed.length) {
     await execFileAsync("git", ["checkout", "--", "."], { cwd: target });
-    await appendTimelineEvent(runDir, { agent: "crew", step: "cleanup", note: `restored interrupted work: ${resumedStageNames(rows)}` }, now);
+    await appendTimelineEvent(runDir, { agent: "crew", step: "cleanup", note: `restored interrupted work: ${resumed.join(", ")}` }, now);
   }
   const unfinished = (await store.list()).find((record) => record.status === "running" || record.status === "queued");
   if (unfinished) Object.assign(spendContext, { item: String(unfinished.metadata?.item ?? "-"), stage: String(unfinished.metadata?.stage ?? "-") });
-  if (await nightSpentUsd(stateDir) <= options.config.budgetUsd) {
+  if (await nightSpentUsd(stateDir) <= options.config.budgetUsd || unfinished?.metadata?.stage === "report") {
     await new DurableRunWorker({ controller, workerId: options.workerId ?? "night-shift-worker", maxRuns: 1, idleTimeoutMs: 50, recoverStaleAfterMs: 1 }).run();
   }
 

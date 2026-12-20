@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { FileDurableRunStore, type DurableRunRecord, type DurableRunStatus } from "@future-agi/omega-core";
 import { join } from "node:path";
-import { STAGES, type Stage } from "./stages.js";
+import { STAGES, type Stage } from "./stage-names.js";
 
 export interface ReceiptRow {
   item: string;
@@ -47,11 +47,7 @@ export async function dryRun({ stateDir }: { stateDir: string }): Promise<string
   return receipt;
 }
 
-export function hasResumedStage(rows: readonly ReceiptRow[]): boolean {
-  return rows.some((row) => row.status === "resumed");
-}
-
-export function resumedStageNames(rows: readonly ReceiptRow[]): string {
-  return rows.filter((row) => row.status === "resumed").map((row) => `${row.item}/${row.stage}`).join(", ");
+export function resumedStageNames(rows: readonly ReceiptRow[]): string[] {
+  return rows.filter((row) => row.status === "resumed").map((row) => `${row.item}/${row.stage}`);
 }
 

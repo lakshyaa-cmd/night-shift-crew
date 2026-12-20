@@ -318,6 +318,45 @@ describe("durable work item stages", () => {
     expect(await readFile(join(root, "runs", dateDir, "timeline.log"), "utf8")).toContain("stopped: budget ($0.06 of $0.05)");
   }, 45_000);
 
+  it("recovers an interrupted over-budget report immediately without starting another item", async () => {
+    const root = await tempDir();
+    await symlink(join(repoRoot, "node_modules"), join(root, "node_modules"), "dir");
+    const target = await initTarget(root);
+    await writeFile(join(root, "nightshift.yml"), [
+      `targetRepoPath: ${target}`, "targetRepoSlug: lakshyaa-cmd/chrono", "baseBranch: master",
+      "hours: 1", "maxFiles: 2", "budgetUsd: 0.05", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "",
+    ].join("\n"));
+    const first = spawnCrew(root, 1_500, 0.02);
+    const store = new FileDurableRunStore(join(root, "runs/state/runs.json"));
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline) {
+      const records = await store.list();
+      const completed = ["scout", "test", "sabotage"].every((stage) => records.some((run) => run.metadata?.item === "item-1" && run.metadata?.stage === stage && run.status === "succeeded"));
+      if (completed && records.some((run) => run.metadata?.item === "item-1" && run.metadata?.stage === "report" && run.status === "running")) break;
+      if (first.child.exitCode !== null || first.child.signalCode !== null) throw new Error(`Crew exited early: ${first.output()}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const interrupted = await store.list();
+    expect(interrupted.filter((run) => run.metadata?.stage === "report" && run.status === "running")).toHaveLength(1);
+    expect(interrupted.filter((run) => run.status === "succeeded").map((run) => run.metadata?.stage)).toEqual(["scout", "test", "sabotage"]);
+    const firstExit = once(first.child, "close");
+    expect(first.child.kill("SIGKILL")).toBe(true);
+    expect(await firstExit).toMatchObject([null, "SIGKILL"]);
+
+    const restarted = spawnCrew(root, 1_500, 0.02);
+    const [code, signal] = await once(restarted.child, "close") as [number | null, NodeJS.Signals | null];
+    expect({ code, signal, output: restarted.output() }).toMatchObject({ code: 0, signal: null });
+    const records = await store.list();
+    const report = records.find((run) => run.metadata?.item === "item-1" && run.metadata?.stage === "report");
+    expect(report?.status).toBe("succeeded");
+    expect(JSON.parse(report!.input.input as string)).toMatchObject({ stopped: "budget" });
+    for (const stage of ["scout", "test", "sabotage"]) {
+      expect(records.filter((run) => run.metadata?.item === "item-1" && run.metadata?.stage === stage)).toHaveLength(1);
+    }
+    expect(records.some((run) => run.metadata?.item === "item-1" && ["fix", "gate", "timeMachine"].includes(String(run.metadata?.stage)))).toBe(false);
+    expect(records.some((run) => run.metadata?.item === "item-2")).toBe(false);
+  }, 45_000);
+
   it("stays under budget and runs all seven stages without a budget line", async () => {
     const root = await tempDir();
     const config = { ...baseConfig, targetRepoPath: await initTarget(root), budgetUsd: 1 };
