@@ -12,6 +12,11 @@ Template:
 - Blockers:
 ```
 
+## Night-run checklist (Dec 21, before `npm run crew`)
+- [ ] Clear `runs/state/` (it holds the saved start time and stage runs; left over, the crew thinks its hours are used up and skips done items). Keep `runs/<date>/` logs.
+- [ ] Mac plugged in; start with `caffeinate -dimsu npm run crew` (idle sleep is 1 min).
+- [ ] `../chrono` on `master`, `git status` clean.
+
 ## 2026-12-19 15:50 IST, Planning, done
 - Did: read rules and rubric, ran two judge-panel reviews, picked the idea, target repo (chrono) and features. Forked chrono, created this repo, wrote CLAUDE.md / PHASES.md.
 - Decisions: test-first Sonar crew + sabotage check + small Fixer + Bug Time Machine; Gemini API for Omega agents; Tirion writes the crew code; one PR per file on the fork.
