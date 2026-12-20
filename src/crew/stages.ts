@@ -340,7 +340,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
     budgetLogged = true;
     await appendTimelineEvent(runDir, { agent: "crew", step: "budget", note: `stopped: budget ($${spent.toFixed(2)} of $${options.config.budgetUsd.toFixed(2)})` }, now);
   };
-  for (let itemNo = 1; itemNo <= options.config.maxFiles && now().getTime() - started.getTime() < maxTime; itemNo += 1) {
+  itemLoop: for (let itemNo = 1; itemNo <= options.config.maxFiles && now().getTime() - started.getTime() < maxTime; itemNo += 1) {
     const item = `item-${itemNo}`;
     let records = await store.list();
     const itemRecords = records.filter((record) => record.metadata?.item === item);
@@ -422,8 +422,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
         const elapsed = now().getTime() - started.getTime();
         if (elapsed + decision.waitMs >= maxTime && stage !== "report") {
           await appendTimelineEvent(runDir, { agent: stage, step: stage, file, note: `stopped: hours cap reached before attempt ${decision.attempt}/3 of ${stage}` }, now);
-          itemNo = options.config.maxFiles;
-          break;
+          break itemLoop;
         }
         if (decision.waitMs) {
           await appendTimelineEvent(runDir, { agent: stage, step: stage, file, note: `waiting ${Math.ceil(decision.waitMs / 1000)}s more before attempt ${decision.attempt}/3` }, now);
