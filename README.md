@@ -47,7 +47,7 @@ npm test                          # unit + kill -9 tests
 ```
 For a fresh night, clear `runs/state/` first. Each step is logged with a timestamp to `runs/<date>/timeline.log` (and `timeline.jsonl`).
 
-**Pull-the-plug test:** start `npm run crew`, then kill it mid-step with `pkill -9 -f "tsx src/main.ts"` (killing only the `npm` process can leave the crew's `tsx` child running), run `npm run crew:dry` to see the resume receipt (done-skipped / resumed / pending, time saved), then `npm run crew` again: it continues from the interrupted step and redoes nothing finished.
+**Pull-the-plug test:** start `npm run crew`, then kill it mid-step with `pkill -9 -f "src/main.ts"` (it matches both the `tsx` launcher and its `node` child, which holds the run lock; `pkill -f "tsx src/main.ts"` misses that child, and the restart is then refused), run `npm run crew:dry` to see the resume receipt (done-skipped / resumed / pending, time saved), then `npm run crew` again: it continues from the interrupted step and redoes nothing finished.
 
 ## SonarQube checks
 SonarQube Cloud's **Free plan does not include Vortex** (SonarQube inside Tirion is a paid add-on). So every Tirion edit is checked locally with [eslint-plugin-sonarjs](https://github.com/SonarSource/SonarJS) and Tirion `/review`, and each PR gets the real SonarQube Cloud scan in CI; the crew only accepts a PR whose quality gate passes. Each PR in the morning report shows its verification chain: Sonar picked the file → sonarjs + `/review` checked the edit → PR gate passed → issue keys closed.
