@@ -4,3 +4,4 @@ node_modules/
 coverage/
 runs/*/state/
 runs/state/
+!.env.example
