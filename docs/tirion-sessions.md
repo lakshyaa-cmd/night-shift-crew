@@ -20,5 +20,6 @@ TZ=Asia/Kolkata git log --date=format-local:'%Y-%m-%d %H:%M' --format='%h|%(trai
 | 3583362 | `sess_37271500af6273d7` | 2026-12-20 13:59 | feat: retry failed stages with backoff before giving up an item | `src/crew/receipt.ts`, `src/crew/stages.ts`, `test/crew.test.ts` |
 | 955e11a | `sess_9e0630d7a8c14459` | 2026-12-20 14:34 | fix: run lock and supervisor hardening (Phase 2b prompt 2c) | `scripts/night.sh`, `src/crew/stages.ts`, `src/log/crash.ts`, `src/log/supervisor.ts`, `src/main.ts`, `test/crew.test.ts`, `test/main.test.ts`, `test/supervisor.test.ts` |
 | 77fc0ca | `sess_5a0adbce7c25bcbd` | 2026-12-20 15:17 | fix: retry hardening (Phase 2b prompt 2d) | `src/crew/receipt.ts`, `src/crew/stage-success.ts`, `src/crew/stages.ts`, `src/main.ts`, `test/crew.test.ts`, `test/main.test.ts` |
+| cf961d7 | `sess_5a0adbce7c25bcbd` | 2026-12-20 17:59 | fix: end the item loop with a labeled break at the hours cap (Sonar S2310) | `src/crew/stages.ts` |
 
 Before submission, the session transcripts will be exported to `docs/tirion-sessions/<id>.md`, with secrets removed (PHASES.md Phase 7 step 6). Add a row for each new Tirion commit.
