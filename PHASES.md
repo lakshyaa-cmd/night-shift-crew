@@ -60,7 +60,7 @@ Steps:
 
 ---
 
-## Phase 2: Crew skeleton + durability (via Tirion)  ☐
+## Phase 2: Crew skeleton + durability (via Tirion)  ☑
 **Goal:** an Omega crew with 7 placeholder agents that runs as durable steps, logs a timeline, survives kill -9, and prints a resume receipt. **Who:** Tirion writes, Claude reviews. **Time:** 4-5 h.
 Omega APIs checked against omega-core 1.7.0 docs and type declarations (2026-12-20); names in prompts 1, 4 and 5 are exact. Design (user decision): **one durable run per stage** for resume, plus **one `defineCrew` inside the gate stage** (Phase 4) for the review → decide handoff.
 
