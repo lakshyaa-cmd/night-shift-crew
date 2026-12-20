@@ -18,5 +18,6 @@ TZ=Asia/Kolkata git log --date=format-local:'%Y-%m-%d %H:%M' --format='%h|%(trai
 | 47ec051 | `sess_3e4be4954629727d` | 2026-12-20 12:09 | feat: omega-sdk for agent/createOmega/tool; read .env from repo root first | `src/crew/stages.ts`, `src/main.ts`, `test/crew.test.ts`, `test/main.test.ts` |
 | 074253e | `sess_3f8bfec1a5fe23e5` | 2026-12-20 12:56 | feat: crew run lock, crash log and restart supervisor (npm run night) | `scripts/night.sh`, `src/crew/stages.ts`, `src/log/crash.ts`, `src/log/supervisor.ts`, `src/main.ts`, `test/crew.test.ts`, `test/main.test.ts`, `test/supervisor.test.ts` |
 | 3583362 | `sess_37271500af6273d7` | 2026-12-20 13:59 | feat: retry failed stages with backoff before giving up an item | `src/crew/receipt.ts`, `src/crew/stages.ts`, `test/crew.test.ts` |
+| 955e11a | `sess_9e0630d7a8c14459` | 2026-12-20 14:34 | fix: run lock and supervisor hardening (Phase 2b prompt 2c) | `scripts/night.sh`, `src/crew/stages.ts`, `src/log/crash.ts`, `src/log/supervisor.ts`, `src/main.ts`, `test/crew.test.ts`, `test/main.test.ts`, `test/supervisor.test.ts` |
 
 Before submission, the session transcripts will be exported to `docs/tirion-sessions/<id>.md`, with secrets removed (PHASES.md Phase 7 step 6). Add a row for each new Tirion commit.
