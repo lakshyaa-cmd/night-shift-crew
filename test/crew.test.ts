@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { agent, createOmega, tool } from "@future-agi/omega-sdk";
 import { DurableRunController, FileDurableRunStore, type DurableRunRecord, type ModelRequest } from "@future-agi/omega-core";
 import { functionModel } from "@future-agi/omega-core/testing";
-import { nextAttempt, runCrew } from "../src/crew/stages.js";
+import { CrewAlreadyRunningError, nextAttempt, runCrew } from "../src/crew/stages.js";
 import { nightSpentUsd } from "../src/crew/budget.js";
 import { buildReceipt, dryRun, formatReceipt } from "../src/crew/receipt.js";
 
@@ -163,17 +163,15 @@ describe("resume receipt", () => {
 });
 
 describe("durable work item stages", () => {
-  it("refuses a concurrent run and releases its lock after finishing", async () => {
+  it("allows only one runCrew call per state directory and releases its lock", async () => {
     const root = await tempDir();
     const config = await testConfig(root);
-    const options = { config, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 200, now: () => new Date("2026-12-20T12:00:00.000Z") };
-    const first = runCrew(options);
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      if (await readFile(join(options.stateDir, "crew.lock"), "utf8").catch(() => "")) break;
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    await expect(runCrew(options)).rejects.toThrow("another crew is running (pid");
-    await first;
+    const options = { config, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 20, now: () => new Date("2026-12-20T12:00:00.000Z") };
+    const results = await Promise.allSettled([runCrew(options), runCrew(options)]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const refused = results.find((result) => result.status === "rejected");
+    expect(refused?.status).toBe("rejected");
+    if (refused?.status === "rejected") expect(refused.reason).toBeInstanceOf(CrewAlreadyRunningError);
     await expect(readFile(join(options.stateDir, "crew.lock"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
@@ -221,12 +219,10 @@ describe("durable work item stages", () => {
     await expect(readFile(ownTemp)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("refuses a live crew pid", async () => {
-    const root = await tempDir();
-    const stateDir = join(root, "runs/state");
-    await mkdir(stateDir, { recursive: true });
-    await writeFile(join(stateDir, "crew.lock"), String(process.pid));
-    await expect(runCrew({ config: { ...baseConfig, targetRepoPath: join(root, "missing-target") }, runsDir: join(root, "runs"), stateDir, delayMs: 0 })).rejects.toThrow(`another crew is running (pid ${process.pid})`);
+  it("treats a live process as a lock holder only when its command and start time match", async () => {
+    const { isCrewLockHolder } = await import("../src/crew/stages.js");
+    expect(isCrewLockHolder(process.pid, "same", { command: "node src/main.ts", startTime: "same" })).toBe(true);
+    expect(isCrewLockHolder(process.pid, "old", { command: "node src/main.ts", startTime: "new" })).toBe(false);
   });
 
   it("releases the crew lock when setup throws", async () => {

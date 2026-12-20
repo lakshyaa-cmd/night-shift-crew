@@ -42,10 +42,10 @@ Settings (target repo, hours, max files, budget, model, Sonar rule allowlist) ar
 ## Run it
 ```bash
 npm run crew:dry                  # print the resume receipt only; changes nothing
-caffeinate -dimsu npm run crew    # the night run (macOS: keeps the Mac awake)
+npm run night                     # the night run: restart loop under caffeinate; survives closing Terminal; output in runs/night.out; Ctrl-C stops it
 npm test                          # unit + kill -9 tests
 ```
-For a fresh night, clear `runs/state/` first. Each step is logged with a timestamp to `runs/<date>/timeline.log` (and `timeline.jsonl`).
+For a fresh night, clear `runs/state/` first. A run lock prevents two crews from running at once. The restart loop logs exits and stops after 20 crash-loop restarts (reset after a run lasts over 10 minutes). Stage/model failures retry up to three attempts with backoff. Each step is logged with a timestamp to `runs/<date>/timeline.log` (and `timeline.jsonl`).
 
 **Pull-the-plug test:** start `npm run crew`, then kill it mid-step with `pkill -9 -f "src/main.ts"` (it matches both the `tsx` launcher and its `node` child, which holds the run lock; `pkill -f "tsx src/main.ts"` misses that child, and the restart is then refused), run `npm run crew:dry` to see the resume receipt (done-skipped / resumed / pending, time saved), then `npm run crew` again: it continues from the interrupted step and redoes nothing finished.
 

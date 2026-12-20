@@ -143,8 +143,24 @@ async function loadStartTime(path: string, now: () => Date): Promise<Date> {
   }
 }
 
-async function isCrewProcess(pid: number): Promise<boolean> {
-  if (pid === process.pid) return true;
+export interface ProcessDetails { command: string; startTime: string }
+export function isCrewLockHolder(pid: number, expectedStartTime: string | undefined, details: ProcessDetails): boolean {
+  return details.command.includes("src/main.ts") && (expectedStartTime === undefined || details.startTime.trim() === expectedStartTime.trim());
+}
+
+async function processDetails(pid: number): Promise<ProcessDetails> {
+  const [{ stdout: command }, { stdout: startTime }] = await Promise.all([
+    execFileAsync("ps", ["-ww", "-p", String(pid), "-o", "command="]),
+    execFileAsync("ps", ["-ww", "-p", String(pid), "-o", "lstart="]),
+  ]);
+  return { command, startTime };
+}
+
+async function isCrewProcess(pid: number, expectedStartTime?: string): Promise<boolean> {
+  if (pid === process.pid) {
+    if (expectedStartTime === undefined) return false;
+    return (await processDetails(pid)).startTime.trim() === expectedStartTime.trim();
+  }
   try {
     process.kill(pid, 0);
   } catch (error) {
@@ -152,8 +168,7 @@ async function isCrewProcess(pid: number): Promise<boolean> {
     if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
   }
   try {
-    const { stdout } = await execFileAsync("ps", ["-p", String(pid), "-o", "command="]);
-    return stdout.includes("src/main.ts");
+    return isCrewLockHolder(pid, expectedStartTime, await processDetails(pid));
   } catch {
     return false;
   }
@@ -166,7 +181,7 @@ async function cleanStaleLockTemps(stateDir: string): Promise<void> {
   });
   for (const entry of entries) {
     const match = /^crew\.lock\.(\d+)\./.exec(entry);
-    if (match && !(await isCrewProcess(Number(match[1])))) await rm(join(stateDir, entry), { force: true });
+    if (match && Number(match[1]) !== process.pid && !(await isCrewProcess(Number(match[1])))) await rm(join(stateDir, entry), { force: true });
   }
 }
 
@@ -176,11 +191,17 @@ async function removeOwnLockTemps(stateDir: string): Promise<void> {
   await Promise.all(entries.filter((entry) => entry.startsWith(prefix)).map((entry) => rm(join(stateDir, entry), { force: true })));
 }
 
+export class CrewAlreadyRunningError extends Error {
+  readonly code = "CREW_ALREADY_RUNNING";
+  constructor(pid?: number) { super(`another crew is running (pid ${pid ?? "unknown"})`); }
+}
+
 async function acquireCrewLock(stateDir: string, runDir: string, now: () => Date): Promise<string> {
   await mkdir(stateDir, { recursive: true });
   const lockPath = join(stateDir, "crew.lock");
   const tempPath = `${lockPath}.${process.pid}.${randomUUID()}`;
-  await writeFile(tempPath, String(process.pid), { flag: "wx" });
+  const ownStartTime = (await processDetails(process.pid)).startTime.trim();
+  await writeFile(tempPath, JSON.stringify({ pid: process.pid, startTime: ownStartTime }), { flag: "wx" });
   try {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
@@ -188,27 +209,31 @@ async function acquireCrewLock(stateDir: string, runDir: string, now: () => Date
         return lockPath;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        const pidText = await readFile(lockPath, "utf8").catch((readError: NodeJS.ErrnoException) => {
+        const lockText = await readFile(lockPath, "utf8").catch((readError: NodeJS.ErrnoException) => {
           if (readError.code === "ENOENT") return "";
           throw readError;
         });
-        const pid = Number(pidText);
-        const alive = Number.isInteger(pid) && pid > 0 ? await isCrewProcess(pid) : false;
-        if (alive) throw new Error(`another crew is running (pid ${pid})`);
+        let owner: { pid?: number; startTime?: string } = {};
+        try { owner = JSON.parse(lockText) as typeof owner; } catch { /* stale/legacy lock */ }
+        const pid = owner.pid;
+        const alive = Number.isInteger(pid) && (pid ?? 0) > 0 && typeof owner.startTime === "string"
+          ? await isCrewProcess(pid!, owner.startTime) : false;
+        if (alive) throw new CrewAlreadyRunningError(pid!);
         // shortcut: two starts reclaiming the same stale lock in the same millisecond could both proceed; the supervisor starts one crew at a time, so this is accepted; use an OS-level lock if that changes.
         const currentText = await readFile(lockPath, "utf8").catch((readError: NodeJS.ErrnoException) => {
           if (readError.code === "ENOENT") return "";
           throw readError;
         });
-        if (currentText === pidText) {
-          await rm(lockPath);
+        if (currentText === lockText) {
+          await rm(lockPath, { force: true });
           await appendTimelineEvent(runDir, { agent: "crew", step: "lock", note: "removed stale crew lock" }, now);
         }
       }
     }
-    const pidText = await readFile(lockPath, "utf8").catch(() => "");
-    const pid = Number(pidText);
-    throw new Error(`another crew is running (pid ${Number.isInteger(pid) && pid > 0 ? pid : "unknown"})`);
+    const lockText = await readFile(lockPath, "utf8").catch(() => "");
+    let pid: number | undefined;
+    try { pid = (JSON.parse(lockText) as { pid?: number }).pid; } catch { /* report unknown owner */ }
+    throw new CrewAlreadyRunningError(Number.isInteger(pid) && (pid ?? 0) > 0 ? pid! : undefined);
   } finally {
     await rm(tempPath, { force: true });
   }
@@ -382,7 +407,9 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   }
   } finally {
     const owner = await readFile(lockPath, "utf8").catch(() => "");
-    if (owner === String(process.pid)) await rm(lockPath, { force: true });
+    let ownerPid: number | undefined;
+    try { ownerPid = (JSON.parse(owner) as { pid?: number }).pid; } catch { /* lock was replaced */ }
+    if (ownerPid === process.pid) await rm(lockPath, { force: true });
     await removeOwnLockTemps(stateDir);
   }
 }

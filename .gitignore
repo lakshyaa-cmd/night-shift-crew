@@ -4,4 +4,5 @@ node_modules/
 coverage/
 runs/*/state/
 runs/state/
+runs/night.out
 !.env.example

@@ -16,4 +16,11 @@ describe("logRestart", () => {
     await logRestart(runsDir, 1);
     expect(await readFile(join(runsDir, "2026-12-20/timeline.log"), "utf8")).toContain(" | supervisor | restart | - | - | - | - | - | crew exited 1");
   });
+
+  it("falls back to today's folder when start-time is missing", async () => {
+    const runsDir = await mkdtemp(join(tmpdir(), "night-shift-supervisor-"));
+    dirs.push(runsDir);
+    await logRestart(runsDir, 1, () => new Date("2026-12-20T12:00:00.000Z"));
+    expect(await readFile(join(runsDir, "2026-12-20/timeline.log"), "utf8")).toContain(" | supervisor | restart | - | - | - | - | - | crew exited 1");
+  });
 });

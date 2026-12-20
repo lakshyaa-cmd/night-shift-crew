@@ -11,7 +11,7 @@
     "coverage": "vitest run --coverage",
     "crew": "tsx src/main.ts",
     "crew:dry": "tsx src/main.ts --dry-run",
-    "night": "caffeinate -dimsu sh scripts/night.sh"
+    "night": "nohup caffeinate -dimsu sh scripts/night.sh >> runs/night.out 2>&1"
   },
   "dependencies": {
     "@future-agi/omega-core": "^1.7.0",
