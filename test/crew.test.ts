@@ -153,6 +153,81 @@ describe("resume receipt", () => {
 });
 
 describe("durable work item stages", () => {
+  it("refuses a concurrent run and releases its lock after finishing", async () => {
+    const root = await tempDir();
+    const config = await testConfig(root);
+    const options = { config, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 200, now: () => new Date("2026-12-20T12:00:00.000Z") };
+    const first = runCrew(options);
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      if (await readFile(join(options.stateDir, "crew.lock"), "utf8").catch(() => "")) break;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await expect(runCrew(options)).rejects.toThrow("another crew is running (pid");
+    await first;
+    await expect(readFile(join(options.stateDir, "crew.lock"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it.each(["2147483647", "", "garbage"])("reclaims stale lock content %j", async (contents) => {
+    const root = await tempDir();
+    const config = await testConfig(root);
+    const runsDir = join(root, "runs");
+    const stateDir = join(runsDir, "state");
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(join(stateDir, "crew.lock"), contents);
+    await runCrew({ config, runsDir, stateDir, delayMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z") });
+    await expect(readFile(join(stateDir, "crew.lock"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(join(runsDir, "2026-12-20/timeline.log"), "utf8")).toContain("removed stale crew lock");
+  });
+
+  it("reclaims a lock held by a live non-crew process", async () => {
+    const root = await tempDir();
+    const config = await testConfig(root);
+    const runsDir = join(root, "runs");
+    const stateDir = join(runsDir, "state");
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(join(stateDir, "crew.lock"), String(process.ppid));
+    await runCrew({ config, runsDir, stateDir, delayMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z") });
+    expect(await readFile(join(runsDir, "2026-12-20/timeline.log"), "utf8")).toContain("removed stale crew lock");
+  });
+
+  it("removes stale lock temps but keeps our own until cleanup", async () => {
+    const root = await tempDir();
+    const config = await testConfig(root);
+    const runsDir = join(root, "runs");
+    const stateDir = join(runsDir, "state");
+    await mkdir(stateDir, { recursive: true });
+    const staleTemp = join(stateDir, "crew.lock.2147483647.abandoned");
+    const ownTemp = join(stateDir, `crew.lock.${process.pid}.leftover`);
+    await writeFile(staleTemp, "2147483647");
+    await writeFile(ownTemp, String(process.pid));
+    const run = runCrew({ config, runsDir, stateDir, delayMs: 200, now: () => new Date("2026-12-20T12:00:00.000Z") });
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      if (await readFile(join(stateDir, "crew.lock"), "utf8").catch(() => "")) break;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await expect(readFile(staleTemp)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(ownTemp, "utf8")).toBe(String(process.pid));
+    await run;
+    await expect(readFile(ownTemp)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("refuses a live crew pid", async () => {
+    const root = await tempDir();
+    const stateDir = join(root, "runs/state");
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(join(stateDir, "crew.lock"), String(process.pid));
+    await expect(runCrew({ config: { ...baseConfig, targetRepoPath: join(root, "missing-target") }, runsDir: join(root, "runs"), stateDir, delayMs: 0 })).rejects.toThrow(`another crew is running (pid ${process.pid})`);
+  });
+
+  it("releases the crew lock when setup throws", async () => {
+    const root = await tempDir();
+    const runsDir = join(root, "runs");
+    const stateDir = join(runsDir, "state");
+    const config = { ...baseConfig, targetRepoPath: join(root, "missing-target") };
+    await expect(runCrew({ config, runsDir, stateDir, delayMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z") })).rejects.toThrow("Target repository has no .git directory");
+    await expect(readFile(join(stateDir, "crew.lock"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("runs the seven stages once with prior succeeded outputs in each handoff", async () => {
     const root = await tempDir();
     const now = () => new Date("2026-12-20T12:00:00.000Z");

@@ -5,7 +5,8 @@ import {
   type JsonObject, type ModelRequest,
 } from "@future-agi/omega-core";
 import { functionModel } from "@future-agi/omega-core/testing";
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { dirname, join, resolve } from "node:path";
@@ -119,6 +120,77 @@ async function loadStartTime(path: string, now: () => Date): Promise<Date> {
   }
 }
 
+async function isCrewProcess(pid: number): Promise<boolean> {
+  if (pid === process.pid) return true;
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+    if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+  }
+  try {
+    const { stdout } = await execFileAsync("ps", ["-p", String(pid), "-o", "command="]);
+    return stdout.includes("src/main.ts");
+  } catch {
+    return false;
+  }
+}
+
+async function cleanStaleLockTemps(stateDir: string): Promise<void> {
+  const entries = await readdir(stateDir).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  for (const entry of entries) {
+    const match = /^crew\.lock\.(\d+)\./.exec(entry);
+    if (match && !(await isCrewProcess(Number(match[1])))) await rm(join(stateDir, entry), { force: true });
+  }
+}
+
+async function removeOwnLockTemps(stateDir: string): Promise<void> {
+  const prefix = `crew.lock.${process.pid}.`;
+  const entries = await readdir(stateDir).catch(() => []);
+  await Promise.all(entries.filter((entry) => entry.startsWith(prefix)).map((entry) => rm(join(stateDir, entry), { force: true })));
+}
+
+async function acquireCrewLock(stateDir: string, runDir: string, now: () => Date): Promise<string> {
+  await mkdir(stateDir, { recursive: true });
+  const lockPath = join(stateDir, "crew.lock");
+  const tempPath = `${lockPath}.${process.pid}.${randomUUID()}`;
+  await writeFile(tempPath, String(process.pid), { flag: "wx" });
+  try {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        await link(tempPath, lockPath);
+        return lockPath;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        const pidText = await readFile(lockPath, "utf8").catch((readError: NodeJS.ErrnoException) => {
+          if (readError.code === "ENOENT") return "";
+          throw readError;
+        });
+        const pid = Number(pidText);
+        const alive = Number.isInteger(pid) && pid > 0 ? await isCrewProcess(pid) : false;
+        if (alive) throw new Error(`another crew is running (pid ${pid})`);
+        // shortcut: two starts reclaiming the same stale lock in the same millisecond could both proceed; the supervisor starts one crew at a time, so this is accepted; use an OS-level lock if that changes.
+        const currentText = await readFile(lockPath, "utf8").catch((readError: NodeJS.ErrnoException) => {
+          if (readError.code === "ENOENT") return "";
+          throw readError;
+        });
+        if (currentText === pidText) {
+          await rm(lockPath);
+          await appendTimelineEvent(runDir, { agent: "crew", step: "lock", note: "removed stale crew lock" }, now);
+        }
+      }
+    }
+    const pidText = await readFile(lockPath, "utf8").catch(() => "");
+    const pid = Number(pidText);
+    throw new Error(`another crew is running (pid ${Number.isInteger(pid) && pid > 0 ? pid : "unknown"})`);
+  } finally {
+    await rm(tempPath, { force: true });
+  }
+}
+
 export async function runCrew(options: CrewOptions): Promise<void> {
   const runsDir = options.runsDir ?? "runs";
   const stateDir = options.stateDir ?? join(runsDir, "state");
@@ -127,6 +199,9 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   if (delayMs < 0) throw new Error("delayMs must not be negative");
   const started = await loadStartTime(join(stateDir, "start-time"), now);
   const runDir = runDirFor(runsDir, started);
+  await cleanStaleLockTemps(stateDir);
+  const lockPath = await acquireCrewLock(stateDir, runDir, now);
+  try {
   const store = new FileDurableRunStore(join(stateDir, "runs.json"));
   const model = options.config.model === "scripted" ? makeScriptedModel() : createProviderFromModel(options.config.model);
   const spendContext = { item: "-", stage: "-" };
@@ -241,5 +316,10 @@ export async function runCrew(options: CrewOptions): Promise<void> {
       }
     }
     if (budgetStopped || await nightSpentUsd(stateDir) > options.config.budgetUsd) return;
+  }
+  } finally {
+    const owner = await readFile(lockPath, "utf8").catch(() => "");
+    if (owner === String(process.pid)) await rm(lockPath, { force: true });
+    await removeOwnLockTemps(stateDir);
   }
 }

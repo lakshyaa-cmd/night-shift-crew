@@ -10,7 +10,8 @@
     "test": "vitest run",
     "coverage": "vitest run --coverage",
     "crew": "tsx src/main.ts",
-    "crew:dry": "tsx src/main.ts --dry-run"
+    "crew:dry": "tsx src/main.ts --dry-run",
+    "night": "caffeinate -dimsu sh scripts/night.sh"
   },
   "dependencies": {
     "@future-agi/omega-core": "^1.7.0",

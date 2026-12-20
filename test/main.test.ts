@@ -1,8 +1,9 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { envFilePath, isDryRun } from "../src/main.js";
+import { logCrash } from "../src/log/crash.js";
 
 const tempDirs: string[] = [];
 afterEach(async () => {
@@ -24,6 +25,24 @@ describe("isDryRun", () => {
 
   it("is false when the dry-run flag is absent", () => {
     expect(isDryRun([])).toBe(false);
+  });
+});
+
+describe("logCrash", () => {
+  it("logs an error in the persisted start-time folder", async () => {
+    const root = await mkdtemp(join(tmpdir(), "night-shift-crash-"));
+    tempDirs.push(root);
+    await mkdir(join(root, "state"));
+    await writeFile(join(root, "state/start-time"), "2026-12-20T12:00:00.000Z");
+    await logCrash(new Error("bad stage"), root);
+    expect(await readFile(join(root, "2026-12-20/timeline.log"), "utf8")).toContain(" | crew | crashed | - | - | - | - | - | bad stage");
+  });
+
+  it("logs in today's folder when start-time is missing", async () => {
+    const root = await mkdtemp(join(tmpdir(), "night-shift-crash-"));
+    tempDirs.push(root);
+    await logCrash("failure", root, () => new Date("2026-12-20T12:00:00.000Z"));
+    expect(await readFile(join(root, "2026-12-20/timeline.log"), "utf8")).toContain(" | crew | crashed | - | - | - | - | - | failure");
   });
 });
 
