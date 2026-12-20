@@ -2,7 +2,7 @@ import { agent, createOmega, tool, type OmegaAgent } from "@future-agi/omega-sdk
 import {
   createProviderFromModel, createSpendBudgetLedger, createSpendBudgetedModelProvider,
   DurableRunController, DurableRunWorker, FileDurableRunStore,
-  type JsonObject, type ModelRequest,
+  type DurableRunRecord, type JsonObject, type ModelRequest,
 } from "@future-agi/omega-core";
 import { functionModel } from "@future-agi/omega-core/testing";
 import { link, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
@@ -19,7 +19,7 @@ import { appendSpend, modelSpendHook, nightSpentUsd, stageSpentUsd } from "./bud
 
 const execFileAsync = promisify(execFile);
 
-export interface Handoff { item: string; file: string; previous: { stage: Stage; output: unknown }[]; stopped?: "budget" }
+export interface Handoff { item: string; file: string; previous: { stage: Stage; output: unknown }[]; stopped?: "budget"; attempt?: number }
 export interface ScoutResult { file: string; note: string }
 export interface TestResult { tests: string; note: string }
 export interface SabotageResult { caught: number; total: number; note: string }
@@ -29,6 +29,24 @@ export interface TimeMachineResult { bugsCaught: number; note: string }
 export interface ReportResult { report: string; note: string }
 type StageResult = ScoutResult | TestResult | SabotageResult | FixResult | GateResult | TimeMachineResult | ReportResult;
 
+export type AttemptDecision = { kind: "done" } | { kind: "run"; attempt: number; waitMs: number } | { kind: "gaveUp"; reason: string };
+
+export function nextAttempt(records: readonly DurableRunRecord[], item: string, stage: Stage, delaysMs: readonly number[], now: number): AttemptDecision {
+  const attempts = records.filter((record) => record.metadata?.item === item && record.metadata?.stage === stage)
+    .map((record) => ({ record, attempt: typeof record.metadata?.attempt === "number" ? record.metadata.attempt : 1 }))
+    .sort((a, b) => a.attempt - b.attempt);
+  const latest = attempts.at(-1);
+  if (!latest) return { kind: "run", attempt: 1, waitMs: 0 };
+  if (latest.record.metadata?.gaveUp === true) return { kind: "gaveUp", reason: latest.record.error ?? "stage was given up" };
+  if (latest.record.status === "succeeded") return { kind: "done" };
+  if (latest.record.status === "queued" || latest.record.status === "running") return { kind: "run", attempt: latest.attempt, waitMs: 0 };
+  if (latest.record.status !== "failed") return { kind: "gaveUp", reason: latest.record.error ?? `stage ended with status ${latest.record.status}` };
+  if (latest.attempt >= 3) return { kind: "gaveUp", reason: latest.record.error ?? "unknown error" };
+  const delay = delaysMs[latest.attempt - 1] ?? 0;
+  const ended = latest.record.endedAt ? Date.parse(latest.record.endedAt) : now;
+  return { kind: "run", attempt: latest.attempt + 1, waitMs: Math.max(0, delay - (now - ended)) };
+}
+
 export interface CrewOptions {
   config: NightshiftConfig;
   runsDir?: string;
@@ -36,7 +54,8 @@ export interface CrewOptions {
   delayMs?: number;
   now?: () => Date;
   workerId?: string;
-  failStage?: { item: string; stage: Stage };
+  failStage?: { item: string; stage: Stage; times?: number };
+  retryDelaysMs?: [number, number];
   stageCostUsd?: number;
 }
 
@@ -74,8 +93,12 @@ function createStageAgents(model: string, delayMs: number, runDir: string, state
       inputSchema: { handoff: "string" },
       execute: async ({ handoff }: { handoff: string }) => {
         const data = JSON.parse(handoff) as Handoff;
-        if (failStage?.item === data.item && failStage.stage === stage) throw new Error("injected stage failure");
         if (stageCostUsd) await appendSpend(stateDir, { at: now().toISOString(), source: "tool", item: data.item, stage, usd: stageCostUsd });
+        const failedAttempts = failStage?.item === data.item && failStage.stage === stage ? (failStage.times ?? Number.POSITIVE_INFINITY) : 0;
+        if (failedAttempts > 0) {
+          const attempt = data.attempt ?? 1;
+          if (attempt <= failedAttempts) throw new Error("injected stage failure");
+        }
         await new Promise((resolve) => setTimeout(resolve, delayMs));
         const result = placeholder(stage, data.file);
         await appendTimelineEvent(runDir, { agent: stage, step: stage, file: data.file, note: `handoff ${data.item}: ${stage} complete; cost $${(await stageSpentUsd(stateDir, data.item, stage)).toFixed(2)}, total $${(await nightSpentUsd(stateDir)).toFixed(2)}` }, now);
@@ -197,6 +220,8 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   const now = options.now ?? (() => new Date());
   const delayMs = options.delayMs ?? 20_000;
   if (delayMs < 0) throw new Error("delayMs must not be negative");
+  const retryDelaysMs = options.retryDelaysMs ?? [60_000, 300_000];
+  if (retryDelaysMs.some((delay) => delay < 0)) throw new Error("retryDelaysMs must not be negative");
   const started = await loadStartTime(join(stateDir, "start-time"), now);
   const runDir = runDirFor(runsDir, started);
   await cleanStaleLockTemps(stateDir);
@@ -258,7 +283,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
       await logBudget(itemStartSpent);
       return;
     }
-    const failed = itemRecords.find((record) => record.status === "failed");
+    const failed = itemRecords.find((record) => record.metadata?.gaveUp === true || (record.status === "failed" && (typeof record.metadata?.attempt === "number" ? record.metadata.attempt : 1) >= 3));
     if (failed) {
       if (!failed.metadata?.gaveUpLogged) {
         const stage = String(failed.metadata?.stage ?? "unknown");
@@ -285,29 +310,67 @@ export async function runCrew(options: CrewOptions): Promise<void> {
         const record = succeeded.find((entry) => entry.metadata?.stage === prior);
         return record ? [{ stage: prior, output: parseResult(record.output?.content) }] : [];
       });
-      const handoff: Handoff = { item, file, previous, ...(budgetStopped && stage === "report" ? { stopped: "budget" as const } : {}) };
       const selectedAgent = agents[STAGES.indexOf(stage)]!;
       Object.assign(spendContext, { item, stage });
-      const submitted = await controller.submitIfAbsent(
-        selectedAgent.spec,
-        { input: JSON.stringify(handoff) },
-        (runs) => runs.some((run) => run.metadata?.item === item && run.metadata?.stage === stage),
-        { metadata: { item, stage } },
-      );
-      if (submitted?.status !== "succeeded") {
-        await new DurableRunWorker({ controller, workerId: options.workerId ?? "night-shift-worker", maxRuns: 1, recoverStaleAfterMs: 60_000 }).run();
+      let stageRun: DurableRunRecord | undefined;
+      while (true) {
+        const stageRecords = await store.list();
+        const decision = nextAttempt(stageRecords, item, stage, retryDelaysMs, now().getTime());
+        if (decision.kind === "done") {
+          stageRun = stageRecords.filter((record) => record.metadata?.item === item && record.metadata?.stage === stage && record.status === "succeeded").at(-1);
+          break;
+        }
+        if (await nightSpentUsd(stateDir) > options.config.budgetUsd && stage !== "report") {
+          budgetStopped = true;
+          await logBudget(await nightSpentUsd(stateDir));
+          break;
+        }
+        if (decision.kind === "gaveUp") {
+          const prior = (await store.list()).filter((record) => record.metadata?.item === item && record.metadata?.stage === stage).at(-1);
+          const reason = decision.reason;
+          if (!prior?.metadata?.gaveUpLogged) {
+            const terminalFailure = prior?.status === "failed";
+            await appendTimelineEvent(runDir, { agent: stage, step: stage, file, note: terminalFailure ? `gave up: ${stage} failed: ${reason}` : `gave up: ${stage}: ${reason}` }, now);
+            if (prior) await store.update(prior.id, {
+              status: "failed",
+              error: reason,
+              metadata: { ...prior.metadata, gaveUp: true, gaveUpLogged: true },
+            });
+          }
+          break;
+        }
+        if (now().getTime() - started.getTime() + decision.waitMs >= maxTime) break;
+        if (decision.waitMs) await new Promise((resolve) => setTimeout(resolve, decision.waitMs));
+        const handoff: Handoff = { item, file, previous, attempt: decision.attempt, ...(budgetStopped && stage === "report" ? { stopped: "budget" as const } : {}) };
+        const submitted = await controller.submitIfAbsent(
+          selectedAgent.spec,
+          { input: JSON.stringify(handoff) },
+          (runs) => runs.some((run) => run.metadata?.item === item && run.metadata?.stage === stage && run.metadata?.attempt === decision.attempt),
+          { metadata: { item, stage, attempt: decision.attempt } },
+        );
+        if (submitted?.status !== "succeeded") {
+          await new DurableRunWorker({ controller, workerId: options.workerId ?? "night-shift-worker", maxRuns: 1, recoverStaleAfterMs: 60_000 }).run();
+        }
+        stageRun = (await store.list()).find((run) => run.metadata?.item === item && run.metadata?.stage === stage && run.metadata?.attempt === decision.attempt);
+        const toolFailure = stageRun?.output?.toolResults.find((result) => !result.ok);
+        if (stageRun?.status === "succeeded" && toolFailure) stageRun = await store.update(stageRun.id, { status: "failed", error: toolFailure.error ?? "stage tool failed" });
+        if (stageRun?.status === "failed") {
+          if (decision.attempt < 3) await appendTimelineEvent(runDir, { agent: stage, step: stage, file, note: `retry ${decision.attempt + 1}/3 ${stage}: ${stageRun.error ?? "unknown error"}` }, now);
+          continue;
+        }
+        if (stageRun?.status !== "succeeded") {
+          const reason = stageRun ? `stage ended with status ${stageRun.status}` : "stage run missing";
+          await appendTimelineEvent(runDir, { agent: stage, step: stage, file, note: `gave up: ${stage}: ${reason}` }, now);
+          if (stageRun) await store.update(stageRun.id, {
+            status: "failed",
+            error: reason,
+            metadata: { ...stageRun.metadata, gaveUp: true, gaveUpLogged: true },
+          });
+          break;
+        }
       }
-      let stageRun = (await store.list()).find((run) => run.metadata?.item === item && run.metadata?.stage === stage);
-      const toolFailure = stageRun?.output?.toolResults.find((result) => !result.ok);
-      if (stageRun?.status === "succeeded" && toolFailure) {
-        stageRun = await store.update(stageRun.id, { status: "failed", error: toolFailure.error ?? "stage tool failed" });
-      }
-      if (stageRun?.status === "failed") {
-        await appendTimelineEvent(runDir, { agent: stage, step: stage, file, note: `gave up: ${stage} failed: ${stageRun.error ?? "unknown error"}` }, now);
-        await store.update(stageRun.id, { metadata: { ...stageRun.metadata, gaveUpLogged: true } });
-        break;
-      }
-      if (stageRun?.status !== "succeeded") throw new Error(`Stage ${stage} did not succeed for ${item}`);
+      if (budgetStopped && stage !== "report") continue;
+      if (stageRun?.status !== "succeeded") break;
       if (stage === "scout") file = scoutFile(stageRun);
       const totalAfterStage = await nightSpentUsd(stateDir);
       if (totalAfterStage > options.config.budgetUsd) {

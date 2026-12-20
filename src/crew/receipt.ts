@@ -6,6 +6,7 @@ import { STAGES, type Stage } from "./stage-names.js";
 export interface ReceiptRow {
   item: string;
   stage: Stage;
+  attempt: number;
   status: string;
   checkpoint: string;
   savedMs: number;
@@ -14,12 +15,16 @@ export interface ReceiptRow {
 export function buildReceipt(records: readonly DurableRunRecord[]): ReceiptRow[] {
   const items = [...new Set(records.map((record) => record.metadata?.item).filter((item): item is string => typeof item === "string"))];
   return items.flatMap((item) => STAGES.map((stage) => {
-    const record = records.find((entry) => entry.metadata?.item === item && entry.metadata?.stage === stage);
-    const status = record ? receiptStatus(record.status) : "pending";
+    const stageRecords = records.filter((entry) => entry.metadata?.item === item && entry.metadata?.stage === stage);
+    const record = stageRecords.at(-1);
+    const storedAttempt = typeof record?.metadata?.attempt === "number" ? record.metadata.attempt : 1;
+    const retryPending = record?.status === "failed" && storedAttempt < 3;
+    const attempt = retryPending ? storedAttempt + 1 : storedAttempt;
+    const status = retryPending ? "retry pending" : record ? receiptStatus(record.status) : "pending";
     const startedAt = record?.startedAt ?? record?.createdAt;
     const savedMs = status === "done-skipped" && record?.endedAt && startedAt
       ? Date.parse(record.endedAt) - Date.parse(startedAt) : 0;
-    return { item, stage, status, checkpoint: record?.checkpoints.at(-1)?.id ?? record?.id ?? "-", savedMs };
+    return { item, stage, attempt, status, checkpoint: record?.checkpoints.at(-1)?.id ?? record?.id ?? "-", savedMs };
   }));
 }
 
@@ -33,9 +38,9 @@ function receiptStatus(status: DurableRunStatus): string {
 export function formatReceipt(rows: readonly ReceiptRow[]): string {
   if (!rows.length) return "resume receipt: fresh start, nothing to resume";
   const lines = ["item | step | status | checkpoint | time saved"];
-  for (const row of rows) lines.push(`${row.item} | ${row.stage} | ${row.status} | ${row.checkpoint} | ${row.savedMs / 1000}s`);
+  for (const row of rows) lines.push(`${row.item} | ${row.stage} attempt ${row.attempt} | ${row.status} | ${row.checkpoint} | ${row.savedMs / 1000}s`);
   const count = (status: string) => rows.filter((row) => row.status === status).length;
-  lines.push(`resume receipt: done-skipped ${count("done-skipped")}, resumed ${count("resumed")}, pending ${count("pending")}, gave-up ${count("gave-up")}, time saved ${rows.reduce((total, row) => total + row.savedMs, 0) / 1000}s`);
+  lines.push(`resume receipt: done-skipped ${count("done-skipped")}, resumed ${count("resumed")}, pending ${count("pending")}, retry pending ${count("retry pending")}, gave-up ${count("gave-up")}, time saved ${rows.reduce((total, row) => total + row.savedMs, 0) / 1000}s`);
   return lines.join("\n");
 }
 

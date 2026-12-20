@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { agent, createOmega, tool } from "@future-agi/omega-sdk";
 import { DurableRunController, FileDurableRunStore, type DurableRunRecord, type ModelRequest } from "@future-agi/omega-core";
 import { functionModel } from "@future-agi/omega-core/testing";
-import { runCrew } from "../src/crew/stages.js";
+import { nextAttempt, runCrew } from "../src/crew/stages.js";
 import { nightSpentUsd } from "../src/crew/budget.js";
 import { buildReceipt, dryRun, formatReceipt } from "../src/crew/receipt.js";
 
@@ -55,10 +55,10 @@ async function testConfig(root: string) {
   return { ...baseConfig, targetRepoPath: await initTarget(root) };
 }
 
-function spawnCrew(root: string, delayMs: number, stageCostUsd = 0) {
+function spawnCrew(root: string, delayMs: number, stageCostUsd = 0, failStage?: { item: string; stage: string; times?: number }, retryDelaysMs: [number, number] = [60_000, 300_000]) {
   const configPath = join(root, "nightshift.yml");
   const runsDir = join(root, "runs");
-  const code = `import { runCrew } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/crew/stages.ts")).href)}; import { loadConfig } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/config.ts")).href)}; await runCrew({ config: loadConfig(${JSON.stringify(configPath)}), runsDir: ${JSON.stringify(runsDir)}, stateDir: ${JSON.stringify(join(runsDir, "state"))}, delayMs: ${delayMs}, stageCostUsd: ${stageCostUsd} });`;
+  const code = `import { runCrew } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/crew/stages.ts")).href)}; import { loadConfig } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/config.ts")).href)}; await runCrew({ config: loadConfig(${JSON.stringify(configPath)}), runsDir: ${JSON.stringify(runsDir)}, stateDir: ${JSON.stringify(join(runsDir, "state"))}, delayMs: ${delayMs}, stageCostUsd: ${stageCostUsd}, failStage: ${JSON.stringify(failStage)}, retryDelaysMs: ${JSON.stringify(retryDelaysMs)} });`;
   const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", code], {
     cwd: root,
     env: { ...process.env, OMEGA_HOME: join(root, "omega") },
@@ -96,13 +96,23 @@ function receiptRecord(item: string, stage: string, status: string, overrides: P
   };
 }
 
+describe("stage retry decisions", () => {
+  it("treats old records as attempt one and calculates remaining or elapsed backoff", () => {
+    const failed = receiptRecord("item-1", "test", "failed", { endedAt: "2026-12-20T00:00:08.000Z", error: "temporary" });
+    expect(nextAttempt([], "item-1", "test", [60_000, 300_000], Date.parse("2026-12-20T00:01:00.000Z"))).toEqual({ kind: "run", attempt: 1, waitMs: 0 });
+    expect(nextAttempt([failed], "item-1", "test", [60_000, 300_000], Date.parse("2026-12-20T00:00:30.000Z"))).toEqual({ kind: "run", attempt: 2, waitMs: 38_000 });
+    expect(nextAttempt([failed], "item-1", "test", [60_000, 300_000], Date.parse("2026-12-20T00:01:08.000Z"))).toEqual({ kind: "run", attempt: 2, waitMs: 0 });
+    expect(nextAttempt([receiptRecord("item-1", "test", "failed", { metadata: { item: "item-1", stage: "test", attempt: 3 }, error: "final" })], "item-1", "test", [60_000, 300_000], Date.now())).toEqual({ kind: "gaveUp", reason: "final" });
+  });
+});
+
 describe("resume receipt", () => {
   it("maps statuses, fills missing stages, and formats the summary", () => {
     const records = ["succeeded", "queued", "running", "failed", "paused", "cancelled", "waiting_for_input"].map((status, index) =>
       receiptRecord("item-1", ["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"][index]!, status));
     const rows = buildReceipt(records);
-    expect(rows.map((row) => row.status)).toEqual(["done-skipped", "resumed", "resumed", "gave-up", "paused", "cancelled", "waiting_for_input"]);
-    expect(formatReceipt(rows)).toContain("resume receipt: done-skipped 1, resumed 2, pending 0, gave-up 1, time saved 0s");
+    expect(rows.map((row) => row.status)).toEqual(["done-skipped", "resumed", "resumed", "retry pending", "paused", "cancelled", "waiting_for_input"]);
+    expect(formatReceipt(rows)).toContain("resume receipt: done-skipped 1, resumed 2, pending 0, retry pending 1, gave-up 0, time saved 0s");
     expect(formatReceipt([])).toBe("resume receipt: fresh start, nothing to resume");
   });
 
@@ -271,18 +281,49 @@ describe("durable work item stages", () => {
     expect(JSON.parse(records[0]!.output!.content as string)).toMatchObject({ file: "placeholder.ts" });
   });
 
+  it("retries a stage twice and then succeeds", async () => {
+    const root = await tempDir();
+    const options = {
+      config: { ...baseConfig, targetRepoPath: await initTarget(root) }, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"),
+      delayMs: 0, retryDelaysMs: [0, 0] as [number, number], now: () => new Date("2026-12-20T12:00:00.000Z"), failStage: { item: "item-1", stage: "test" as const, times: 2 },
+    };
+    await runCrew(options);
+    const records = await new FileDurableRunStore(join(root, "runs/state/runs.json")).list();
+    const attempts = records.filter((record) => record.metadata?.stage === "test");
+    expect(attempts.map((record) => [record.metadata?.attempt, record.status])).toEqual([[1, "failed"], [2, "failed"], [3, "succeeded"]]);
+    expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toContain("retry 3/3 test: injected stage failure");
+  });
+
+  it("runs the report when a failed attempt pushes spend over budget", async () => {
+    const root = await tempDir();
+    const options = {
+      config: { ...baseConfig, targetRepoPath: await initTarget(root), budgetUsd: 0.04 },
+      runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, stageCostUsd: 0.03,
+      retryDelaysMs: [0, 0] as [number, number], now: () => new Date("2026-12-20T12:00:00.000Z"),
+      failStage: { item: "item-1", stage: "test" as const, times: 1 },
+    };
+    await runCrew(options);
+    const records = await new FileDurableRunStore(join(root, "runs/state/runs.json")).list();
+    const report = records.find((record) => record.metadata?.item === "item-1" && record.metadata?.stage === "report");
+    expect(report?.status).toBe("succeeded");
+    expect(JSON.parse(report!.input.input as string)).toMatchObject({ stopped: "budget" });
+    expect(records.some((record) => record.metadata?.stage === "sabotage")).toBe(false);
+  });
+
   it("logs a failed stage and continues with the next item", async () => {
     const root = await tempDir();
     const options = {
       config: { ...baseConfig, targetRepoPath: await initTarget(root), maxFiles: 2 }, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"),
-      delayMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z"), failStage: { item: "item-1", stage: "test" as const },
+      delayMs: 0, retryDelaysMs: [0, 0] as [number, number], now: () => new Date("2026-12-20T12:00:00.000Z"), failStage: { item: "item-1", stage: "test" as const },
     };
     await runCrew(options);
     const store = new FileDurableRunStore(join(root, "runs/state/runs.json"));
     const records = await store.list();
-    expect(records.find((record) => record.metadata?.item === "item-1" && record.metadata?.stage === "test")?.status).toBe("failed");
+    expect(records.filter((record) => record.metadata?.item === "item-1" && record.metadata?.stage === "test").map((record) => [record.metadata?.attempt, record.status])).toEqual([[1, "failed"], [2, "failed"], [3, "failed"]]);
     expect(records.filter((record) => record.metadata?.item === "item-2" && record.status === "succeeded")).toHaveLength(7);
     const log = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
+    expect(log).toContain("retry 2/3 test: injected stage failure");
+    expect(log).toContain("retry 3/3 test: injected stage failure");
     expect(log).toContain("gave up: test failed: injected stage failure");
     const before = log;
     await runCrew(options);
@@ -291,6 +332,37 @@ describe("durable work item stages", () => {
     expect(after.trim().split("\n")).toHaveLength(before.trim().split("\n").length + 1);
     expect(after).toContain(" | crew | resume |");
   });
+
+  it("restarts after attempt one failed during backoff and runs attempt two exactly once", async () => {
+    const root = await tempDir();
+    await symlink(join(repoRoot, "node_modules"), join(root, "node_modules"), "dir");
+    const target = await initTarget(root);
+    await writeFile(join(root, "nightshift.yml"), [
+      `targetRepoPath: ${target}`, "targetRepoSlug: lakshyaa-cmd/chrono", "baseBranch: master",
+      "hours: 1", "maxFiles: 1", "budgetUsd: 5", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "",
+    ].join("\n"));
+    const first = spawnCrew(root, 0, 0, { item: "item-1", stage: "test", times: 1 }, [2_000, 300_000]);
+    const store = new FileDurableRunStore(join(root, "runs/state/runs.json"));
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline) {
+      const records = await store.list();
+      if (records.some((record) => record.metadata?.stage === "test" && record.metadata?.attempt === 1 && record.status === "failed")) break;
+      if (first.child.exitCode !== null || first.child.signalCode !== null) throw new Error(`Crew exited early: ${first.output()}`);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const failedAt = (await store.list()).find((record) => record.metadata?.stage === "test" && record.metadata?.attempt === 1);
+    expect(failedAt?.status).toBe("failed");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const killed = once(first.child, "close");
+    expect(first.child.kill("SIGKILL")).toBe(true);
+    expect(await killed).toMatchObject([null, "SIGKILL"]);
+    const restarted = spawnCrew(root, 0, 0, { item: "item-1", stage: "test", times: 1 }, [2_000, 300_000]);
+    const [code, signal] = await once(restarted.child, "close") as [number | null, NodeJS.Signals | null];
+    expect({ code, signal, output: restarted.output() }).toMatchObject({ code: 0, signal: null });
+    expect(restarted.output()).toContain("test attempt 2");
+    const attempts = (await store.list()).filter((record) => record.metadata?.item === "item-1" && record.metadata?.stage === "test");
+    expect(attempts.map((record) => [record.metadata?.attempt, record.status])).toEqual([[1, "failed"], [2, "succeeded"]]);
+  }, 45_000);
 
   it("replays an interrupted stage's tool after SIGKILL without repeating finished stages", async () => {
     const root = await tempDir();
