@@ -16,5 +16,6 @@ TZ=Asia/Kolkata git log --date=format-local:'%Y-%m-%d %H:%M' --format='%h|%(trai
 | 53e5554 | `sess_0d795dc4d4718423` | 2026-12-20 11:32 | feat: budget guard with a durable per-call spend ledger | `src/crew/budget.ts`, `src/crew/stages.ts`, `test/budget.test.ts`, `test/crew.test.ts` |
 | 2ae7090 | `sess_43f8325738c92d25` | 2026-12-20 11:47 | fix: recover an interrupted report over budget; break receipt/stages import cycle | `src/crew/receipt.ts`, `src/crew/stage-names.ts`, `src/crew/stages.ts`, `test/crew.test.ts` |
 | 47ec051 | `sess_3e4be4954629727d` | 2026-12-20 12:09 | feat: omega-sdk for agent/createOmega/tool; read .env from repo root first | `src/crew/stages.ts`, `src/main.ts`, `test/crew.test.ts`, `test/main.test.ts` |
+| 074253e | `sess_3f8bfec1a5fe23e5` | 2026-12-20 12:56 | feat: crew run lock, crash log and restart supervisor (npm run night) | `scripts/night.sh`, `src/crew/stages.ts`, `src/log/crash.ts`, `src/log/supervisor.ts`, `src/main.ts`, `test/crew.test.ts`, `test/main.test.ts`, `test/supervisor.test.ts` |
 
 Before submission, the session transcripts will be exported to `docs/tirion-sessions/<id>.md`, with secrets removed (PHASES.md Phase 7 step 6). Add a row for each new Tirion commit.
