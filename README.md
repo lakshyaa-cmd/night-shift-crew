@@ -31,9 +31,8 @@ Needs Node.js 22.18+, git, the [GitHub CLI](https://cli.github.com/) (`gh auth l
 mkdir night-shift && cd night-shift
 git clone https://github.com/lakshyaa-cmd/night-shift-crew.git
 git clone https://github.com/lakshyaa-cmd/chrono.git      # the target repo, next to the crew
-cp night-shift-crew/.env.example .env                      # the crew reads ../.env; fill in the keys
-chmod 600 .env
 cd night-shift-crew && npm ci
+cp .env.example .env && chmod 600 .env                     # fill in the keys (../.env also works)
 ```
 
 Settings (target repo, hours, max files, budget, model, Sonar rule allowlist) are in [nightshift.yml](nightshift.yml).

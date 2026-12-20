@@ -15,6 +15,7 @@
   "dependencies": {
     "@future-agi/omega-core": "^1.7.0",
     "@future-agi/omega-memory": "~1.7.0",
+    "@future-agi/omega-sdk": "~1.7.0",
     "yaml": "^2.8.1"
   },
   "devDependencies": {

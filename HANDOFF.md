@@ -60,3 +60,7 @@ Template:
 - Known gaps: stage tools are still 20 s placeholders and the scripted model costs $0; real costs start in Phase 3 (Tirion wrapper must call `appendSpend` with `usage.turn.estimated_usd_micros / 1e6` after each call). Over budget, an interrupted non-report stage stays `running` in the store (shown as "resumed" in the receipt, never re-run). `main.ts` is ~38% covered (thin glue).
 - Next session should: Phase 3 (Scout, Tester, Saboteur; prompt 3b `src/checks/` with eslint-plugin-sonarjs + Tirion `/review`).
 - Blockers: none. Discord: confirm "Sonar way" is the right gate (still open).
+
+## 2026-12-20, between Phase 2 and 3, done
+- Did: checked the repo against the organizers' starter prompt (two cooperating agents, `@future-agi` packages only, cookbook 39/41, timestamped `runs/` log, README with setup, `.env.example`); the user confirmed the checklist covered the starter prompt's full text. Fixed in `cdd6b4e` (README setup/run/pull-the-plug, `.env.example`, `omega-memory`) and the next commit: all three packages installed at 1.7.0 (`omega-core`, `omega-sdk`, `omega-memory`); `agent`, `createOmega`, `tool`, `OmegaAgent` now come from `omega-sdk` (same objects as core); durable runs, providers and the spend ledger stay on `omega-core` (the SDK does not export them). `.env` is read from the repo root first, then `../.env` (Tirion).
+- Next session should: Phase 3.
