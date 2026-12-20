@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { agent, createOmega, tool } from "@future-agi/omega-sdk";
 import { DurableRunController, FileDurableRunStore, type DurableRunRecord, type ModelRequest } from "@future-agi/omega-core";
 import { functionModel } from "@future-agi/omega-core/testing";
-import { CrewAlreadyRunningError, nextAttempt, runCrew } from "../src/crew/stages.js";
+import { CrewAlreadyRunningError, nextAttempt, runCrew, sameFailurePause } from "../src/crew/stages.js";
 import { nightSpentUsd } from "../src/crew/budget.js";
 import { buildReceipt, dryRun, formatReceipt } from "../src/crew/receipt.js";
 
@@ -92,16 +92,56 @@ function receiptRecord(item: string, stage: string, status: string, overrides: P
   return {
     id: `${item}-${stage}`, agent: {} as DurableRunRecord["agent"], input: { input: "{}" }, status: status as DurableRunRecord["status"],
     sessionId: "session", traceId: "trace", createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
-    checkpoints: [], metadata: { item, stage }, ...overrides,
+    checkpoints: [], metadata: { item, stage },
+    ...(status === "succeeded" ? { output: { content: "{}", toolResults: [{ ok: true, content: "{}" }] } as unknown as DurableRunRecord["output"] } : {}), ...overrides,
   };
 }
 
 describe("stage retry decisions", () => {
+  it("pauses only for consecutive matching give-ups, and resumes the remaining pause", () => {
+    const now = Date.parse("2026-12-20T00:15:00.000Z");
+    const first = receiptRecord("item-1", "test", "failed", { error: "same", metadata: { item: "item-1", stage: "test", attempt: 3, gaveUp: true } });
+    const second = receiptRecord("item-2", "test", "failed", { error: "same", endedAt: "2026-12-20T00:05:00.000Z", metadata: { item: "item-2", stage: "test", attempt: 3 } });
+    expect(sameFailurePause([first, second], "item-2", "same", now, 900_000)).toEqual({ kind: "pause", recordId: second.id, waitMs: 300_000 });
+    expect(sameFailurePause([first, { ...second, error: "different" }], "item-2", "different", now, 900_000)).toEqual({ kind: "none" });
+    const used = { ...second, metadata: { ...second.metadata, pausedRetry: true, pauseConsumed: true } };
+    expect(sameFailurePause([first, used], "item-2", "same", now, 900_000)).toEqual({ kind: "none" });
+    const pending = { ...second, metadata: { ...second.metadata, pausedRetry: true, pauseStartedAt: "2026-12-20T00:05:00.000Z" } };
+    expect(sameFailurePause([first, pending], "item-2", "same", now, 900_000)).toEqual({ kind: "pause", recordId: second.id, waitMs: 300_000 });
+    expect(sameFailurePause([], "item-1", "same", now, 900_000)).toEqual({ kind: "none" });
+    const invalidTime = { ...second, updatedAt: "not a date", endedAt: undefined };
+    expect(sameFailurePause([first, invalidTime], "item-2", "same", now, 900_000)).toEqual({ kind: "pause", recordId: second.id, waitMs: 900_000 });
+    expect(sameFailurePause([first, second], "legacy-item", "same", now, 900_000)).toEqual({ kind: "none" });
+  });
+
+
+  it("treats an Omega-succeeded record without exactly one successful tool result as failed", () => {
+    const record = receiptRecord("item-1", "test", "succeeded", { endedAt: "2026-12-20T00:00:00.000Z", output: { content: "", toolResults: [{ id: "tool-1", name: "test_work", ok: false, content: "failed" }] } as unknown as DurableRunRecord["output"] });
+    expect(nextAttempt([record], "item-1", "test", [60_000, 300_000], Date.parse("2026-12-20T00:00:30.000Z"))).toEqual({ kind: "run", attempt: 2, waitMs: 30_000, series: 0 });
+    expect(buildReceipt([record]).find((row) => row.stage === "test")?.status).toBe("retry pending");
+    expect(nextAttempt([receiptRecord("item-1", "test", "succeeded")], "item-1", "test", [60_000, 300_000], Date.now())).toEqual({ kind: "done"});
+  });
+
+  it("does not retry a record explicitly marked gave up", () => {
+    const record = receiptRecord("item-1", "test", "failed", { error: "final", metadata: { item: "item-1", stage: "test", attempt: 1, gaveUp: true } });
+    expect(nextAttempt([record], "item-1", "test", [60_000, 300_000], Date.now())).toEqual({ kind: "gaveUp", reason: "final" });
+    expect(buildReceipt([record]).find((row) => row.stage === "test")?.status).toBe("gave up");
+  });
+
+  it("uses the full delay when endedAt is absent or the clock moved backwards", () => {
+    const noEnd = receiptRecord("item-1", "test", "failed");
+    const futureEnd = receiptRecord("item-1", "test", "failed", { endedAt: "2026-12-20T02:00:00.000Z" });
+    const noEndDecision = nextAttempt([noEnd], "item-1", "test", [60_000, 300_000], Date.parse("2026-12-20T00:00:00.000Z"));
+    const futureDecision = nextAttempt([futureEnd], "item-1", "test", [60_000, 300_000], Date.parse("2026-12-20T00:00:00.000Z"));
+    expect(noEndDecision.kind === "run" ? noEndDecision.waitMs : -1).toBe(60_000);
+    expect(futureDecision.kind === "run" ? futureDecision.waitMs : -1).toBe(60_000);
+  });
+
   it("treats old records as attempt one and calculates remaining or elapsed backoff", () => {
     const failed = receiptRecord("item-1", "test", "failed", { endedAt: "2026-12-20T00:00:08.000Z", error: "temporary" });
-    expect(nextAttempt([], "item-1", "test", [60_000, 300_000], Date.parse("2026-12-20T00:01:00.000Z"))).toEqual({ kind: "run", attempt: 1, waitMs: 0 });
-    expect(nextAttempt([failed], "item-1", "test", [60_000, 300_000], Date.parse("2026-12-20T00:00:30.000Z"))).toEqual({ kind: "run", attempt: 2, waitMs: 38_000 });
-    expect(nextAttempt([failed], "item-1", "test", [60_000, 300_000], Date.parse("2026-12-20T00:01:08.000Z"))).toEqual({ kind: "run", attempt: 2, waitMs: 0 });
+    expect(nextAttempt([], "item-1", "test", [60_000, 300_000], Date.parse("2026-12-20T00:01:00.000Z"))).toEqual({ kind: "run", attempt: 1, waitMs: 0, series: 0 });
+    expect(nextAttempt([failed], "item-1", "test", [60_000, 300_000], Date.parse("2026-12-20T00:00:30.000Z"))).toEqual({ kind: "run", attempt: 2, waitMs: 38_000, series: 0 });
+    expect(nextAttempt([failed], "item-1", "test", [60_000, 300_000], Date.parse("2026-12-20T00:01:08.000Z"))).toEqual({ kind: "run", attempt: 2, waitMs: 0, series: 0 });
     expect(nextAttempt([receiptRecord("item-1", "test", "failed", { metadata: { item: "item-1", stage: "test", attempt: 3 }, error: "final" })], "item-1", "test", [60_000, 300_000], Date.now())).toEqual({ kind: "gaveUp", reason: "final" });
   });
 });
@@ -112,7 +152,7 @@ describe("resume receipt", () => {
       receiptRecord("item-1", ["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"][index]!, status));
     const rows = buildReceipt(records);
     expect(rows.map((row) => row.status)).toEqual(["done-skipped", "resumed", "resumed", "retry pending", "paused", "cancelled", "waiting_for_input"]);
-    expect(formatReceipt(rows)).toContain("resume receipt: done-skipped 1, resumed 2, pending 0, retry pending 1, gave-up 0, time saved 0s");
+    expect(formatReceipt(rows)).toContain("resume receipt: done-skipped 1, resumed 2, pending 0, retry pending 1, gave up 0, time saved 0s");
     expect(formatReceipt([])).toBe("resume receipt: fresh start, nothing to resume");
   });
 
@@ -253,6 +293,92 @@ describe("durable work item stages", () => {
     expect(timeline.trim().split("\n")).toHaveLength(8);
   });
 
+  it("marks a second interrupted recovery failed instead of crash-looping the same attempt", async () => {
+    const root = await tempDir();
+    const stateDir = join(root, "runs/state");
+    const store = new FileDurableRunStore(join(stateDir, "runs.json"));
+    const target = await initTarget(root);
+    const sourceTool = tool({ name: "test_work", description: "test", inputSchema: { handoff: "string" }, execute: () => ({ tests: "done", note: "done" }) });
+    const sourceAgent = agent({ id: "night-shift-test", name: "Night Shift test", instructions: "test", model: "scripted", tools: [sourceTool] });
+    const app = createOmega({ agents: [sourceAgent], providers: [functionModel({ id: "scripted", respond: () => ({ content: "{}" }) })] });
+    const controller = new DurableRunController({ runtime: app.runtime, store });
+    const record = await controller.submit(sourceAgent.spec, { input: JSON.stringify({ item: "item-1", file: "pending.ts", previous: [], attempt: 1 }) }, { metadata: { item: "item-1", stage: "test", attempt: 1, recoveries: 1 } });
+    await controller.claim(record.id);
+    await runCrew({ config: { ...baseConfig, targetRepoPath: target }, runsDir: join(root, "runs"), stateDir, delayMs: 0, retryDelaysMs: [0, 0], now: () => new Date("2026-12-20T12:00:00.000Z") });
+    const records = await store.list();
+    expect(records.find((entry) => entry.id === record.id)).toMatchObject({ status: "failed", error: "crashed the crew twice", metadata: { recoveries: 2 } });
+    expect(records.find((entry) => entry.metadata?.stage === "test" && entry.metadata?.attempt === 2)?.status).toBe("succeeded");
+  });
+
+  it("converts a recovered succeeded-but-invalid tool result into a failed retry", async () => {
+    const root = await tempDir();
+    const stateDir = join(root, "runs/state");
+    const store = new FileDurableRunStore(join(stateDir, "runs.json"));
+    const target = await initTarget(root);
+    const sourceTool = tool({ name: "scout_work", description: "Scout", inputSchema: { handoff: "string" }, execute: () => ({ file: "placeholder.ts", note: "scout" }) });
+    const sourceAgent = agent({ id: "night-shift-scout", name: "Night Shift scout", instructions: "Scout", model: "scripted", tools: [sourceTool] });
+    const provider = functionModel({ id: "scripted", respond: (request: ModelRequest) => {
+      const result = [...request.messages].reverse().find((message) => message.role === "tool");
+      if (result) return { content: typeof result.content === "string" ? result.content : JSON.stringify(result.content) };
+      return { content: "", toolCalls: [{ id: "recovery-scout", name: request.tools[0]!.name, arguments: { handoff: request.messages.at(-1)!.content as string } }] };
+    } });
+    const app = createOmega({ agents: [sourceAgent], providers: [provider] });
+    const controller = new DurableRunController({ runtime: app.runtime, store });
+    const run = await controller.submit(sourceAgent.spec, { input: JSON.stringify({ item: "item-1", file: "pending.ts", previous: [] }) }, { metadata: { item: "item-1", stage: "scout", attempt: 1 } });
+    await controller.claim(run.id);
+    await runCrew({ config: { ...baseConfig, targetRepoPath: target }, runsDir: join(root, "runs"), stateDir, delayMs: 0, retryDelaysMs: [0, 0], failStage: { item: "item-1", stage: "scout", times: 1 }, now: () => new Date("2026-12-20T12:00:00.000Z") });
+    const records = await store.list();
+    expect(records.find((record) => record.id === run.id)).toMatchObject({ status: "failed", error: "stage did not return exactly one successful tool result" });
+    expect(records.find((record) => record.metadata?.stage === "scout" && record.metadata?.attempt === 2)?.status).toBe("succeeded");
+  });
+
+  it("resumes a persisted same-error pause and starts the marked item's fresh series", async () => {
+    const root = await tempDir();
+    const target = await initTarget(root);
+    const stateDir = join(root, "runs/state");
+    const store = new FileDurableRunStore(join(stateDir, "runs.json"));
+    const sourceTool = tool({ name: "test_work", description: "test", inputSchema: { handoff: "string" }, execute: () => ({ tests: "done", note: "done" }) });
+    const sourceAgent = agent({ id: "night-shift-test", name: "Night Shift test", instructions: "test", model: "scripted", tools: [sourceTool] });
+    const controller = new DurableRunController({ runtime: createOmega({ agents: [sourceAgent], providers: [functionModel({ id: "scripted", respond: () => ({ content: "{}" }) })] }).runtime, store });
+    const run = await controller.submit(sourceAgent.spec, { input: JSON.stringify({ item: "item-1", file: "pending.ts", previous: [], attempt: 3 }) }, { metadata: { item: "item-1", stage: "test", attempt: 3, series: 0 } });
+    await store.update(run.id, { status: "failed", error: "same error", endedAt: "2026-12-20T11:45:00.000Z", metadata: { item: "item-1", stage: "test", attempt: 3, series: 0, gaveUp: true, pausedRetry: true, pauseStartedAt: "2026-12-20T11:45:00.000Z" } });
+    await runCrew({ config: { ...baseConfig, targetRepoPath: target }, runsDir: join(root, "runs"), stateDir, delayMs: 0, pauseMs: 0, retryDelaysMs: [0, 0], now: () => new Date("2026-12-20T12:00:00.000Z") });
+    expect((await store.list()).find((record) => record.metadata?.stage === "test" && record.metadata?.series === 1)?.status).toBe("succeeded");
+  });
+
+  it("waits the remaining backoff before retrying a persisted failed stage", async () => {
+    const root = await tempDir();
+    const stateDir = join(root, "runs/state");
+    const target = await initTarget(root);
+    const store = new FileDurableRunStore(join(stateDir, "runs.json"));
+    const sourceTool = tool({ name: "scout_work", description: "Scout", inputSchema: { handoff: "string" }, execute: () => ({ file: "x.ts", note: "scout" }) });
+    const sourceAgent = agent({ id: "night-shift-scout", name: "Night Shift scout", instructions: "Scout", model: "scripted", tools: [sourceTool] });
+    const app = createOmega({ agents: [sourceAgent], providers: [functionModel({ id: "scripted", respond: () => ({ content: "{}" }) })] });
+    const controller = new DurableRunController({ runtime: app.runtime, store });
+    const run = await controller.submit(sourceAgent.spec, { input: JSON.stringify({ item: "item-1", file: "pending.ts", previous: [] }) }, { metadata: { item: "item-1", stage: "scout", attempt: 1 } });
+    await store.update(run.id, { status: "failed", error: "retry me", endedAt: "2026-12-20T12:00:00.050Z" });
+    await runCrew({ config: { ...baseConfig, targetRepoPath: target }, runsDir: join(root, "runs"), stateDir, delayMs: 0, retryDelaysMs: [100, 0], now: () => new Date("2026-12-20T12:00:00.000Z") });
+    expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toContain("waiting 1s more before attempt 2/3");
+  });
+
+  it("stops before a retry when the hours cap would be reached", async () => {
+    const root = await tempDir();
+    const stateDir = join(root, "runs/state");
+    const target = await initTarget(root);
+    const store = new FileDurableRunStore(join(stateDir, "runs.json"));
+    const sourceTool = tool({ name: "scout_work", description: "Scout", inputSchema: { handoff: "string" }, execute: () => ({ file: "x.ts", note: "scout" }) });
+    const sourceAgent = agent({ id: "night-shift-scout", name: "Night Shift scout", instructions: "Scout", model: "scripted", tools: [sourceTool] });
+    const model = functionModel({ id: "scripted", respond: () => ({ content: "{}" }) });
+    const app = createOmega({ agents: [sourceAgent], providers: [model] });
+    const controller = new DurableRunController({ runtime: app.runtime, store });
+    const run = await controller.submit(sourceAgent.spec, { input: JSON.stringify({ item: "item-1", file: "pending.ts", previous: [] }) }, { metadata: { item: "item-1", stage: "scout", attempt: 1 } });
+    await store.update(run.id, { status: "failed", error: "retry me", endedAt: "2026-12-20T12:00:00.500Z" });
+    await writeFile(join(stateDir, "start-time"), "2026-12-20T12:00:00.000Z");
+    await runCrew({ config: { ...baseConfig, targetRepoPath: target, hours: 0.0002 }, runsDir: join(root, "runs"), stateDir, delayMs: 0, now: () => new Date("2026-12-20T12:00:00.500Z") });
+    expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toContain("stopped: hours cap reached before attempt 2/3 of scout");
+    expect(await store.list()).toHaveLength(1);
+  });
+
   it("recovers a stage left running and completes the item", async () => {
     const root = await tempDir();
     const stateDir = join(root, "runs/state");
@@ -281,13 +407,22 @@ describe("durable work item stages", () => {
     const root = await tempDir();
     const options = {
       config: { ...baseConfig, targetRepoPath: await initTarget(root) }, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"),
-      delayMs: 0, retryDelaysMs: [0, 0] as [number, number], now: () => new Date("2026-12-20T12:00:00.000Z"), failStage: { item: "item-1", stage: "test" as const, times: 2 },
+      delayMs: 0, retryDelaysMs: [1, 1] as [number, number], now: () => new Date("2026-12-20T12:00:00.000Z"), failStage: { item: "item-1", stage: "test" as const, times: 2 },
     };
     await runCrew(options);
     const records = await new FileDurableRunStore(join(root, "runs/state/runs.json")).list();
     const attempts = records.filter((record) => record.metadata?.stage === "test");
     expect(attempts.map((record) => [record.metadata?.attempt, record.status])).toEqual([[1, "failed"], [2, "failed"], [3, "succeeded"]]);
-    expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toContain("retry 3/3 test: injected stage failure");
+    expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toContain("attempt 2/3 of test failed: injected stage failure; attempt 3/3 in 1s");
+  });
+
+  it("pauses after consecutive same-error give-ups and retries the same item series once", async () => {
+    const root = await tempDir();
+    const stateDir = join(root, "runs/state");
+    await runCrew({ config: { ...baseConfig, targetRepoPath: await initTarget(root), maxFiles: 2 }, runsDir: join(root, "runs"), stateDir, delayMs: 0, retryDelaysMs: [0, 0], pauseMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z"), failStage: { item: "*", stage: "test", times: 3 } });
+    const records = await new FileDurableRunStore(join(stateDir, "runs.json")).list();
+    expect(records.filter((record) => record.metadata?.item === "item-2" && record.metadata?.stage === "test").map((record) => [record.metadata?.series ?? 0, record.metadata?.attempt, record.status])).toEqual([[0, 1, "failed"], [0, 2, "failed"], [0, 3, "failed"], [1, 1, "succeeded"]]);
+    expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toContain("pausing 15 min: same failure twice (injected stage failure)");
   });
 
   it("runs the report when a failed attempt pushes spend over budget", async () => {
@@ -318,9 +453,9 @@ describe("durable work item stages", () => {
     expect(records.filter((record) => record.metadata?.item === "item-1" && record.metadata?.stage === "test").map((record) => [record.metadata?.attempt, record.status])).toEqual([[1, "failed"], [2, "failed"], [3, "failed"]]);
     expect(records.filter((record) => record.metadata?.item === "item-2" && record.status === "succeeded")).toHaveLength(7);
     const log = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
-    expect(log).toContain("retry 2/3 test: injected stage failure");
-    expect(log).toContain("retry 3/3 test: injected stage failure");
-    expect(log).toContain("gave up: test failed: injected stage failure");
+    expect(log).toContain("attempt 1/3 of test failed: injected stage failure; attempt 2/3 in 0s");
+    expect(log).toContain("attempt 2/3 of test failed: injected stage failure; attempt 3/3 in 0s");
+    expect(log).toContain("gave up item-1 at test after 3/3 attempts: injected stage failure");
     const before = log;
     await runCrew(options);
     const after = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
@@ -395,7 +530,7 @@ describe("durable work item stages", () => {
     const dateDir = [started.getFullYear(), String(started.getMonth() + 1).padStart(2, "0"), String(started.getDate()).padStart(2, "0")].join("-");
     const log = await readFile(join(root, "runs", dateDir, "timeline.log"), "utf8");
     for (const stage of ["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"]) {
-      expect(log.split("\n").filter((line) => line.includes(`handoff item-1: ${stage} complete; cost $`))).toHaveLength(1);
+      expect(log.split("\n").filter((line) => line.includes(`handoff item-1: ${stage} complete`)), `missing completion for ${stage}: ${log}`).toHaveLength(1);
     }
     expect(log).toContain("removed stale .git/index.lock");
     expect(log).toContain("restored interrupted work: item-1/sabotage");

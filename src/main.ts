@@ -29,6 +29,31 @@ export function envFilePath(cwd = process.cwd()): string | undefined {
   return existsSync(parentEnvPath) ? parentEnvPath : undefined;
 }
 
+export async function main(args: string[]): Promise<number> {
+  try {
+    const envPath = envFilePath();
+    if (envPath) process.loadEnvFile(envPath);
+    if (isHandoverOnly(args)) return 0;
+    if (isDryRun(args)) {
+      await dryRun({ stateDir: resolve("runs/state") });
+      return 0;
+    }
+    let config;
+    try { config = loadConfig(); }
+    catch (error) { throw new ConfigLoadError(error instanceof Error ? error.message : String(error)); }
+    await runCrew({ config });
+    return 0;
+  } catch (error) {
+    try {
+      await logCrash(error, resolve("runs"), undefined, error instanceof CrewAlreadyRunningError ? "refused" : "crashed");
+    } catch (logError) {
+      console.error(`Could not write crash timeline: ${logError instanceof Error ? logError.message : String(logError)}`);
+    }
+    console.error(error instanceof Error ? error.message : String(error));
+    return exitCodeFor(error);
+  }
+}
+
 const entryPoint = process.argv[1];
 if (entryPoint && import.meta.url === pathToFileURL(resolve(entryPoint)).href) {
   const crash = (error: unknown): void => {
@@ -42,24 +67,5 @@ if (entryPoint && import.meta.url === pathToFileURL(resolve(entryPoint)).href) {
   process.on("unhandledRejection", crash);
   process.on("uncaughtException", crash);
   process.on("SIGHUP", () => {});
-
-  try {
-    const envPath = envFilePath();
-    if (envPath) process.loadEnvFile(envPath);
-    if (!isHandoverOnly()) {
-      let config;
-      try { config = loadConfig(); } catch (error) { throw new ConfigLoadError(error instanceof Error ? error.message : String(error)); }
-      if (isDryRun()) await dryRun({ stateDir: resolve("runs/state") });
-      else await runCrew({ config });
-    }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    try {
-      await logCrash(error, resolve("runs"), undefined, error instanceof CrewAlreadyRunningError ? "refused" : "crashed");
-    } catch (logError) {
-      console.error(`Could not write crash timeline: ${logError instanceof Error ? logError.message : String(logError)}`);
-    }
-    console.error(message);
-    process.exit(exitCodeFor(error));
-  }
+  process.exit(await main(process.argv.slice(2)));
 }
