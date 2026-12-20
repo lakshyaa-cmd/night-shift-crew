@@ -21,5 +21,6 @@ TZ=Asia/Kolkata git log --date=format-local:'%Y-%m-%d %H:%M' --format='%h|%(trai
 | 955e11a | `sess_9e0630d7a8c14459` | 2026-12-20 14:34 | fix: run lock and supervisor hardening (Phase 2b prompt 2c) | `scripts/night.sh`, `src/crew/stages.ts`, `src/log/crash.ts`, `src/log/supervisor.ts`, `src/main.ts`, `test/crew.test.ts`, `test/main.test.ts`, `test/supervisor.test.ts` |
 | 77fc0ca | `sess_5a0adbce7c25bcbd` | 2026-12-20 15:17 | fix: retry hardening (Phase 2b prompt 2d) | `src/crew/receipt.ts`, `src/crew/stage-success.ts`, `src/crew/stages.ts`, `src/main.ts`, `test/crew.test.ts`, `test/main.test.ts` |
 | cf961d7 | `sess_5a0adbce7c25bcbd` | 2026-12-20 17:59 | fix: end the item loop with a labeled break at the hours cap (Sonar S2310) | `src/crew/stages.ts` |
+| dcc0054 | `sess_fc7026dfd60d33d3` | 2026-12-20 18:46 | fix: budget hardening (Phase 2b prompt 3) | `nightshift.yml`, `src/config.ts`, `src/crew/budget.ts`, `src/crew/receipt.ts`, `src/crew/stages.ts`, `src/main.ts`, `test/budget.test.ts`, `test/config.test.ts`, `test/crew.test.ts`, `test/main.test.ts` |
 
 Before submission, the session transcripts will be exported to `docs/tirion-sessions/<id>.md`, with secrets removed (PHASES.md Phase 7 step 6). Add a row for each new Tirion commit.
