@@ -2,8 +2,9 @@ targetRepoPath: ../chrono
 targetRepoSlug: lakshyaa-cmd/chrono
 baseBranch: master
 hours: 9
-maxFiles: 3
+maxFiles: 40
 budgetUsd: 5
+maxCallUsd: 0.5
 model: scripted
 ruleAllowlist:
   - typescript:S7773

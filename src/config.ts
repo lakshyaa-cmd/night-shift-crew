@@ -8,6 +8,7 @@ export interface NightshiftConfig {
   hours: number;
   maxFiles: number;
   budgetUsd: number;
+  maxCallUsd: number;
   model: string;
   ruleAllowlist: string[];
   sabotageMutants: number;
@@ -26,7 +27,7 @@ export function validateConfig(value: unknown): NightshiftConfig {
     }
     return result;
   };
-  const numberField = (field: "hours" | "maxFiles" | "budgetUsd" | "sabotageMutants"): number => {
+  const numberField = (field: "hours" | "maxFiles" | "budgetUsd" | "maxCallUsd" | "sabotageMutants"): number => {
     const result = config[field];
     if (typeof result !== "number" || !Number.isFinite(result) || result <= 0) {
       throw new Error(`nightshift.yml: field ${field} must be a positive finite number`);
@@ -49,6 +50,7 @@ export function validateConfig(value: unknown): NightshiftConfig {
     hours: numberField("hours"),
     maxFiles: numberField("maxFiles"),
     budgetUsd: numberField("budgetUsd"),
+    maxCallUsd: numberField("maxCallUsd"),
     model: stringField("model"),
     ruleAllowlist,
     sabotageMutants: numberField("sabotageMutants"),

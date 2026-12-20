@@ -41,7 +41,11 @@ export async function main(args: string[]): Promise<number> {
     let config;
     try { config = loadConfig(); }
     catch (error) { throw new ConfigLoadError(error instanceof Error ? error.message : String(error)); }
-    await runCrew({ config });
+    try { await runCrew({ config }); }
+    catch (error) {
+      if (error instanceof Error && error.message.startsWith("no price for ")) throw new ConfigLoadError(error.message);
+      throw error;
+    }
     return 0;
   } catch (error) {
     try {

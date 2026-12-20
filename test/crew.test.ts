@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { agent, createOmega, tool } from "@future-agi/omega-sdk";
 import { DurableRunController, FileDurableRunStore, type DurableRunRecord, type ModelRequest } from "@future-agi/omega-core";
 import { functionModel } from "@future-agi/omega-core/testing";
-import { CrewAlreadyRunningError, nextAttempt, runCrew, sameFailurePause } from "../src/crew/stages.js";
+import { CrewAlreadyRunningError, nextAttempt, pauseFitsHours, runCrew, sameFailurePause } from "../src/crew/stages.js";
 import { nightSpentUsd } from "../src/crew/budget.js";
 import { buildReceipt, dryRun, formatReceipt } from "../src/crew/receipt.js";
 
@@ -37,7 +37,7 @@ afterEach(async () => {
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const baseConfig = {
   targetRepoPath: "", targetRepoSlug: "lakshyaa-cmd/chrono", baseBranch: "master",
-  hours: 1, maxFiles: 1, budgetUsd: 5, model: "scripted", ruleAllowlist: [], sabotageMutants: 3,
+  hours: 1, maxFiles: 1, budgetUsd: 5, maxCallUsd: 0.01, model: "scripted", ruleAllowlist: [], sabotageMutants: 3,
 };
 
 async function initTarget(root: string): Promise<string> {
@@ -122,6 +122,18 @@ describe("stage retry decisions", () => {
     expect(nextAttempt([receiptRecord("item-1", "test", "succeeded")], "item-1", "test", [60_000, 300_000], Date.now())).toEqual({ kind: "done"});
   });
 
+  it("does not retry budget-stopped or newly over-budget failed records", () => {
+    for (const status of ["cancelled", "failed"]) {
+      const record = receiptRecord("item-1", "test", status, { error: "stopped: budget", metadata: { item: "item-1", stage: "test", attempt: 1 } });
+      expect(nextAttempt([record], "item-1", "test", [0, 0], Date.now())).toEqual({ kind: "budget" });
+    }
+    const ordinaryFailure = receiptRecord("item-1", "test", "failed", { error: "failure" });
+    expect(nextAttempt([ordinaryFailure], "item-1", "test", [0, 0], Date.now(), true)).toEqual({ kind: "budget" });
+    const stoppedOne = receiptRecord("item-1", "test", "failed", { error: "stopped: budget", metadata: { item: "item-1", stage: "test", pausedRetry: true } });
+    const stoppedTwo = receiptRecord("item-2", "test", "failed", { error: "stopped: budget", metadata: { item: "item-2", stage: "test", pausedRetry: true } });
+    expect(sameFailurePause([stoppedOne, stoppedTwo], "item-2", "stopped: budget", Date.now(), 900_000)).toEqual({ kind: "none" });
+  });
+
   it("does not retry a record explicitly marked gave up", () => {
     const record = receiptRecord("item-1", "test", "failed", { error: "final", metadata: { item: "item-1", stage: "test", attempt: 1, gaveUp: true } });
     expect(nextAttempt([record], "item-1", "test", [60_000, 300_000], Date.now())).toEqual({ kind: "gaveUp", reason: "final" });
@@ -152,7 +164,7 @@ describe("resume receipt", () => {
       receiptRecord("item-1", ["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"][index]!, status));
     const rows = buildReceipt(records);
     expect(rows.map((row) => row.status)).toEqual(["done-skipped", "resumed", "resumed", "retry pending", "paused", "cancelled", "waiting_for_input"]);
-    expect(formatReceipt(rows)).toContain("resume receipt: done-skipped 1, resumed 2, pending 0, retry pending 1, gave up 0, time saved 0s");
+    expect(formatReceipt(rows)).toContain("resume receipt: done-skipped 1, resumed 2, pending 0, retry pending 1, gave up 0, stopped: budget 0, time saved 0s");
     expect(formatReceipt([])).toBe("resume receipt: fresh start, nothing to resume");
   });
 
@@ -416,6 +428,11 @@ describe("durable work item stages", () => {
     expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toContain("attempt 2/3 of test failed: injected stage failure; attempt 3/3 in 1s");
   });
 
+  it("skips a same-failure pause when it would cross the hours cap", () => {
+    expect(pauseFitsHours(500, 900_000, 720)).toBe(false);
+    expect(pauseFitsHours(500, 100, 720)).toBe(true);
+  });
+
   it("pauses after consecutive same-error give-ups and retries the same item series once", async () => {
     const root = await tempDir();
     const stateDir = join(root, "runs/state");
@@ -423,6 +440,14 @@ describe("durable work item stages", () => {
     const records = await new FileDurableRunStore(join(stateDir, "runs.json")).list();
     expect(records.filter((record) => record.metadata?.item === "item-2" && record.metadata?.stage === "test").map((record) => [record.metadata?.series ?? 0, record.metadata?.attempt, record.status])).toEqual([[0, 1, "failed"], [0, 2, "failed"], [0, 3, "failed"], [1, 1, "succeeded"]]);
     expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toContain("pausing 15 min: same failure twice (injected stage failure)");
+  });
+
+  it("does not pause or give up budget-stopped items", async () => {
+    const root = await tempDir();
+    await runCrew({ config: { ...baseConfig, targetRepoPath: await initTarget(root), maxFiles: 2, budgetUsd: 0.02, maxCallUsd: 0.01 }, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, stageCostUsd: 0.02, retryDelaysMs: [0, 0], pauseMs: 900_000, now: () => new Date("2026-12-20T12:00:00.000Z") });
+    const records = await new FileDurableRunStore(join(root, "runs/state/runs.json")).list();
+    expect(records.filter((record) => record.metadata?.stage !== "report").every((record) => !record.metadata?.gaveUp)).toBe(true);
+    expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).not.toContain("pausing 15 min");
   });
 
   it("runs the report when a failed attempt pushes spend over budget", async () => {
@@ -470,7 +495,7 @@ describe("durable work item stages", () => {
     const target = await initTarget(root);
     await writeFile(join(root, "nightshift.yml"), [
       `targetRepoPath: ${target}`, "targetRepoSlug: lakshyaa-cmd/chrono", "baseBranch: master",
-      "hours: 1", "maxFiles: 1", "budgetUsd: 5", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "",
+      "hours: 1", "maxFiles: 1", "budgetUsd: 5", "maxCallUsd: 0.01", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "",
     ].join("\n"));
     const first = spawnCrew(root, 0, 0, { item: "item-1", stage: "test", times: 1 }, [2_000, 300_000]);
     const store = new FileDurableRunStore(join(root, "runs/state/runs.json"));
@@ -501,7 +526,7 @@ describe("durable work item stages", () => {
     const target = await initTarget(root);
     await writeFile(join(root, "nightshift.yml"), [
       `targetRepoPath: ${join(root, "target")}`, "targetRepoSlug: lakshyaa-cmd/chrono", "baseBranch: master",
-      "hours: 1", "maxFiles: 1", "budgetUsd: 5", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "",
+      "hours: 1", "maxFiles: 1", "budgetUsd: 5", "maxCallUsd: 0.01", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "",
     ].join("\n"));
     const first = spawnCrew(root, 1_500);
     await waitForInterruptedStage(root, first);
@@ -547,16 +572,16 @@ describe("durable work item stages", () => {
     expect(JSON.parse(records[3]!.input.input as string)).toMatchObject({ stopped: "budget" });
     const logPath = join(root, "runs/2026-12-20/timeline.log");
     const log = await readFile(logPath, "utf8");
-    expect(log.split("\n").filter((line) => line.includes("stopped: budget"))).toHaveLength(1);
+    expect(log.split("\n").filter((line) => line.includes(" | crew | budget |"))).toHaveLength(1);
     expect(log).toContain("stopped: budget ($0.06 of $0.05)");
-    expect((await readFile(join(root, "runs/state/spend.jsonl"), "utf8")).trim().split("\n")).toHaveLength(4);
+    expect((await readFile(join(root, "runs/state/spend.jsonl"), "utf8")).trim().split("\n")).toHaveLength(3);
     expect(log).toContain("handoff item-1: sabotage complete; cost $0.02, total $0.06");
     expect(records.filter((record) => record.status === "succeeded").map((record) => record.metadata?.stage)).toEqual(["scout", "test", "sabotage", "report"]);
     await runCrew(options);
     const after = await store.list();
     expect(after).toEqual(records);
     const restartedLog = await readFile(logPath, "utf8");
-    expect(restartedLog.split("\n").filter((line) => line.includes("stopped: budget"))).toHaveLength(2);
+    expect(restartedLog.split("\n").filter((line) => line.includes(" | crew | budget |"))).toHaveLength(2);
   });
 
   it("persists killed tool spend and includes it when enforcing the restarted budget", async () => {
@@ -565,7 +590,7 @@ describe("durable work item stages", () => {
     const target = await initTarget(root);
     await writeFile(join(root, "nightshift.yml"), [
       `targetRepoPath: ${target}`, "targetRepoSlug: lakshyaa-cmd/chrono", "baseBranch: master",
-      "hours: 1", "maxFiles: 2", "budgetUsd: 0.05", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "",
+      "hours: 1", "maxFiles: 2", "budgetUsd: 0.05", "maxCallUsd: 0.01", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "",
     ].join("\n"));
     const first = spawnCrew(root, 1_500, 0.02);
     const spendPath = join(root, "runs/state/spend.jsonl");
@@ -588,7 +613,7 @@ describe("durable work item stages", () => {
     expect({ code, signal, output: restarted.output() }).toMatchObject({ code: 0, signal: null });
     const lines = (await readFile(spendPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as { item: string; stage: string; usd: number });
     expect(lines.filter((line) => line.item === "item-1" && line.stage === "test")).toHaveLength(2);
-    expect(await nightSpentUsd(join(root, "runs/state"))).toBe(0.08);
+    expect(await nightSpentUsd(join(root, "runs/state"))).toBe(0.06);
     const records = await store.list();
     expect(records.map((record) => record.metadata?.stage)).toEqual(["scout", "test", "report"]);
     expect(JSON.parse(records[2]!.input.input as string)).toMatchObject({ stopped: "budget" });
@@ -597,13 +622,67 @@ describe("durable work item stages", () => {
     expect(await readFile(join(root, "runs", dateDir, "timeline.log"), "utf8")).toContain("stopped: budget ($0.06 of $0.05)");
   }, 45_000);
 
+  it("runs only a local report when a fresh night starts over budget", async () => {
+    const root = await tempDir();
+    await runCrew({ config: { ...baseConfig, targetRepoPath: await initTarget(root), budgetUsd: 0.05, maxCallUsd: 0.1 }, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z") });
+    const records = await new FileDurableRunStore(join(root, "runs/state/runs.json")).list();
+    expect(records.map((record) => record.metadata?.stage)).toEqual(["report"]);
+    expect(records[0]?.agent).toMatchObject({ id: "night-shift-report-local", model: "local-report" });
+    expect(JSON.parse(records[0]!.input.input as string)).toMatchObject({ stopped: "budget" });
+  });
+
+  it("cancels interrupted work at startup and runs only a local no-cost report after an old kill", async () => {
+    const root = await tempDir();
+    const target = await initTarget(root);
+    const stateDir = join(root, "runs/state");
+    const store = new FileDurableRunStore(join(stateDir, "runs.json"));
+    const stageTool = tool({ name: "test_work", description: "test", inputSchema: { handoff: "string" }, execute: () => ({ tests: "done", note: "done" }) });
+    const stageAgent = agent({ id: "night-shift-test", name: "Night Shift test", instructions: "test", model: "scripted", tools: [stageTool] });
+    const controller = new DurableRunController({ runtime: createOmega({ agents: [stageAgent], providers: [functionModel({ id: "scripted", respond: () => ({ content: "{}" }) })] }).runtime, store });
+    const running = await controller.submit(stageAgent.spec, { input: JSON.stringify({ item: "item-1", file: "pending.ts", previous: [] }) }, { metadata: { item: "item-1", stage: "test", attempt: 1 } });
+    await controller.claim(running.id);
+    await writeFile(join(stateDir, "start-time"), "2026-12-20T12:00:00.000Z");
+    await writeFile(join(stateDir, "spend.jsonl"), JSON.stringify({ at: "2026-12-20", source: "tool", item: "item-1", stage: "test", usd: 0.6 }) + "\n");
+    await runCrew({ config: { ...baseConfig, targetRepoPath: target, budgetUsd: 0.5, maxCallUsd: 0.1 }, runsDir: join(root, "runs"), stateDir, delayMs: 0, now: () => new Date("2026-12-20T12:02:00.000Z") });
+    const records = await store.list();
+    expect(records.find((record) => record.id === running.id)).toMatchObject({ status: "cancelled", error: "stopped: budget" });
+    const report = records.find((record) => record.metadata?.stage === "report");
+    expect(report?.status).toBe("succeeded");
+    expect(report?.agent).toMatchObject({ id: "night-shift-report-local", model: "local-report" });
+    expect(JSON.parse(report!.input.input as string)).toMatchObject({ stopped: "budget" });
+  });
+
+  it("recovers a configured-model report with a local provider after budget is exceeded", async () => {
+    const root = await tempDir();
+    const target = await initTarget(root);
+    const stateDir = join(root, "runs/state");
+    const store = new FileDurableRunStore(join(stateDir, "runs.json"));
+    const modelId = "google:gemini-2.5-flash";
+    const reportTool = tool({ name: "report_work", description: "report", inputSchema: { handoff: "string" }, execute: () => ({ report: "done", note: "done" }) });
+    const reportAgent = agent({ id: "night-shift-report", name: "Night Shift report", instructions: "report", model: modelId, tools: [reportTool] });
+    const seedProvider = functionModel({ id: modelId, respond: (request: ModelRequest) => {
+      const result = [...request.messages].reverse().find((message) => message.role === "tool");
+      if (result) return { content: typeof result.content === "string" ? result.content : JSON.stringify(result.content) };
+      return { content: "", toolCalls: [{ id: "report-call", name: request.tools[0]!.name, arguments: { handoff: request.messages.at(-1)!.content as string } }] };
+    } });
+    const controller = new DurableRunController({ runtime: createOmega({ agents: [reportAgent], providers: [seedProvider] }).runtime, store });
+    const pending = await controller.submit(reportAgent.spec, { input: JSON.stringify({ item: "item-1", file: "pending.ts", previous: [], stopped: "budget" }) }, { metadata: { item: "item-1", stage: "report", attempt: 1 } });
+    await controller.claim(pending.id);
+    await writeFile(join(stateDir, "start-time"), "2026-12-20T12:00:00.000Z");
+    await writeFile(join(stateDir, "spend.jsonl"), JSON.stringify({ at: "2026-12-20", source: "tool", item: "item-1", stage: "test", usd: 0.6 }) + "\n");
+    await runCrew({ config: { ...baseConfig, targetRepoPath: target, model: modelId, budgetUsd: 0.5, maxCallUsd: 0.1 }, runsDir: join(root, "runs"), stateDir, delayMs: 0, now: () => new Date("2026-12-20T12:02:00.000Z") });
+    const recovered = (await store.list()).find((record) => record.id === pending.id);
+    expect(recovered?.status).toBe("succeeded");
+    expect(recovered?.agent.model).toBe(modelId);
+  });
+
   it("recovers an interrupted over-budget report immediately without starting another item", async () => {
     const root = await tempDir();
     await symlink(join(repoRoot, "node_modules"), join(root, "node_modules"), "dir");
     const target = await initTarget(root);
     await writeFile(join(root, "nightshift.yml"), [
       `targetRepoPath: ${target}`, "targetRepoSlug: lakshyaa-cmd/chrono", "baseBranch: master",
-      "hours: 1", "maxFiles: 2", "budgetUsd: 0.05", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "",
+      "hours: 1", "maxFiles: 2", "budgetUsd: 0.05", "maxCallUsd: 0.01", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "",
     ].join("\n"));
     const first = spawnCrew(root, 1_500, 0.02);
     const store = new FileDurableRunStore(join(root, "runs/state/runs.json"));
@@ -628,6 +707,7 @@ describe("durable work item stages", () => {
     const records = await store.list();
     const report = records.find((run) => run.metadata?.item === "item-1" && run.metadata?.stage === "report");
     expect(report?.status).toBe("succeeded");
+    expect(report?.agent).toMatchObject({ id: "night-shift-report-local", model: "local-report" });
     expect(JSON.parse(report!.input.input as string)).toMatchObject({ stopped: "budget" });
     for (const stage of ["scout", "test", "sabotage"]) {
       expect(records.filter((run) => run.metadata?.item === "item-1" && run.metadata?.stage === stage)).toHaveLength(1);
@@ -642,6 +722,8 @@ describe("durable work item stages", () => {
     await runCrew({ config, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, stageCostUsd: 0.02, now: () => new Date("2026-12-20T12:00:00.000Z") });
     const records = await new FileDurableRunStore(join(root, "runs/state/runs.json")).list();
     expect(records.map((record) => record.metadata?.stage)).toEqual(["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"]);
+    expect(records.find((record) => record.metadata?.stage === "report")?.agent.model).toBe("scripted");
+    expect(await nightSpentUsd(join(root, "runs/state"))).toBe(0.14);
     expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).not.toContain("stopped: budget");
   });
 

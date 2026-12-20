@@ -98,10 +98,21 @@ describe("main", () => {
     expect(output).toEqual(["resume receipt: fresh start, nothing to resume"]);
   });
 
+  it("refuses an unpriced model with config exit code 2", async () => {
+    const { cwd } = await createEnvTree();
+    process.chdir(cwd);
+    await writeFile(join(cwd, "nightshift.yml"), "targetRepoPath: missing\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmaxCallUsd: 0.1\nmodel: unknown-unpriced-model\nruleAllowlist: []\nsabotageMutants: 1\n");
+    const errors: unknown[] = [];
+    const log = console.error;
+    console.error = (...args: unknown[]) => errors.push(args);
+    try { expect(await main([])).toBe(2); } finally { console.error = log; }
+    expect(errors.join(" ")).toContain("no price for unknown-unpriced-model; pick a priced model");
+  });
+
   it("returns 1 for a runtime error", async () => {
     const { cwd } = await createEnvTree();
     process.chdir(cwd);
-    await writeFile(join(cwd, "nightshift.yml"), "targetRepoPath: missing\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmodel: scripted\nruleAllowlist: []\nsabotageMutants: 1\n");
+    await writeFile(join(cwd, "nightshift.yml"), "targetRepoPath: missing\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmaxCallUsd: 0.01\nmodel: scripted\nruleAllowlist: []\nsabotageMutants: 1\n");
     const errors: unknown[] = [];
     const log = console.error;
     console.error = (...args: unknown[]) => errors.push(args);
@@ -115,7 +126,7 @@ describe("main", () => {
     const target = join(cwd, "target");
     await mkdir(target);
     await execFile("git", ["init", target]);
-    await writeFile(join(cwd, "nightshift.yml"), `targetRepoPath: ${target}\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmodel: scripted\nruleAllowlist: []\nsabotageMutants: 1\n`);
+    await writeFile(join(cwd, "nightshift.yml"), `targetRepoPath: ${target}\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmaxCallUsd: 0.01\nmodel: scripted\nruleAllowlist: []\nsabotageMutants: 1\n`);
     const startTime = (await execFile("ps", ["-ww", "-p", String(process.pid), "-o", "lstart="])).stdout.trim();
     await mkdir(join(cwd, "runs/state"), { recursive: true });
     await writeFile(join(cwd, "runs/state/crew.lock"), JSON.stringify({ pid: process.pid, startTime }));
