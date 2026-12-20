@@ -140,6 +140,7 @@ Tirion prompts:
 
 ## Phase 6: Dry run, hardening, the real night  ☐  (Dec 21)
 **Goal:** a clean 8-10 h unattended run logged in runs/. **Time:** afternoon + night.
+**Go/no-go (user decision, 2026-12-20): decide at 6 PM IST on Dec 21.** If there are 2 real PRs on the fork with a green Sonar decoration, the full night runs on Dec 21. If not, the Dec 21 night is a real ≥6 h run of Scout, Tester, Saboteur, Time Machine and Reporter, with the Fix and Gate stages logged honestly as not built yet, and the full run moves to Dec 22 night (video Dec 23 morning). See `docs/reviews/recheck-2c-2d-3-2026-12-20.md` for the merge and order plan.
 1. 1-hour dry run on Gemini free tier: watch rate limits, cost and time per file. Fix only blockers (via Tirion). **Record the pull-the-plug test on this dry run** (screen recording: `pkill -9 -f "src/main.ts"` mid-stage, `npm run crew:dry`, restart). Never kill the real night run: a manual kill counts as touching it under hard rule 5.
 2. Before the night, move the dry run's state away: `mv runs/state runs/old-state-<date>` (the crew refuses old state anyway). Set `nightshift.yml`: hours 9, maxFiles 40 (so hours, not maxFiles, ends the run; lower it only if the dry run shows a budget risk), a priced Gemini model (not `scripted`), maxCallUsd, budgetUsd.
 3. Mac: plugged in, **lid open** (caffeinate does not stop sleep when the lid is closed on battery), Wi-Fi on. Start with `npm run night` (supervisor + caffeinate + OMEGA_HOME). Then don't touch it: a crash restarts by itself and is logged.
