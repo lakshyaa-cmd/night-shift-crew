@@ -12,10 +12,12 @@ Template:
 - Blockers:
 ```
 
-## Night-run checklist (Dec 21, before `npm run crew`)
-- [ ] Clear `runs/state/` (it holds the saved start time and stage runs; left over, the crew thinks its hours are used up and skips done items). Keep `runs/<date>/` logs.
-- [ ] Mac plugged in; start with `caffeinate -dimsu npm run crew` (idle sleep is 1 min).
-- [ ] `../chrono` on `master`, `git status` clean.
+## Night-run checklist (Dec 21, before `npm run night`)
+- [ ] Move the dry run's state away: `mv runs/state runs/old-state-<date>` (it holds the saved start time, lock and stage runs). Keep `runs/<date>/` logs.
+- [ ] `nightshift.yml`: a priced Gemini model (not `scripted`, not `gemini-3.5-flash`), maxFiles 40, maxCallUsd and budgetUsd set.
+- [ ] Mac plugged in, **lid open**, Wi-Fi on. Start with `npm run night` (restart loop + `caffeinate -dimsu` + `OMEGA_HOME`). Idle sleep is 1 min, so never start it without caffeinate.
+- [ ] `../chrono` on `master` and clean (the crew resets it anyway and refuses a wrong `origin`).
+- [ ] Don't kill or touch the run. The pull-the-plug video is recorded on the dry run or backup run.
 
 ## 2026-12-19 15:50 IST, Planning, done
 - Did: read rules and rubric, ran two judge-panel reviews, picked the idea, target repo (chrono) and features. Forked chrono, created this repo, wrote CLAUDE.md / PHASES.md.
@@ -64,3 +66,11 @@ Template:
 ## 2026-12-20, between Phase 2 and 3, done
 - Did: checked the repo against the organizers' starter prompt (two cooperating agents, `@future-agi` packages only, cookbook 39/41, timestamped `runs/` log, README with setup, `.env.example`); the user confirmed the checklist covered the starter prompt's full text. Fixed in `cdd6b4e` (README setup/run/pull-the-plug, `.env.example`, `omega-memory`) and the next commit: all three packages installed at 1.7.0 (`omega-core`, `omega-sdk`, `omega-memory`); `agent`, `createOmega`, `tool`, `OmegaAgent` now come from `omega-sdk` (same objects as core); durable runs, providers and the spend ledger stay on `omega-core` (the SDK does not export them). `.env` is read from the repo root first, then `../.env` (Tirion).
 - Next session should: Phase 3.
+
+## 2026-12-20 12:45 IST, stress test + Phase 2b planned, done (docs and config only)
+- Did: two independent reviews (a hackathon judge and an adversarial engineer who ran the code in scratch copies). The full report, with evidence, is in the project file `nightshift/reviews/stress-test-2026-12-20.md`. The judge scored it ~29/100 now and ~67 if Phases 3-7 land. 36/36 tests pass, but none of them covered the crash cases.
+- Changed directly (docs only): PHASES.md now has **Phase 2b: Hardening** (8 Tirion prompts: run lock + supervisor, retry with backoff, budget NaN/torn line/per-call cap/over-budget cancel, git reset per item on `night-shift/<item>` branches, handoffs from code + unique item ids + `ciWait`, a provable timeline (one file, local time, sha/session columns, redaction, a push every 30 min), agents that decide, a handover on every exit + `crew:demo`). Phases 3-7 got the matching changes: a priced Gemini model id, Sonar paging + head-sha check, the Tirion session id saved early + spend per call, the Saboteur restoring in `finally`, the Fixer only touching covered lines, `gh --repo`, the kill moved off the real night, lid open, and the video leading with the Time Machine. README: accurate cookbook 39/41 wording, the `pkill -9 -f "tsx src/main.ts"` command, Tirion evidence. New `docs/tirion-sessions.md` (table from the commit trailers). CLAUDE.md rule 5: a manual kill counts as touching.
+- Not code-fixable, still open: chrono New Code = reference branch is not enabled for the org (PR analysis is unaffected); confirm "Sonar way" on Discord; export Tirion transcripts (Phase 7).
+- Facts: the Omega run store is encrypted with `~/.omega/store.key` (`OMEGA_HOME`). Omega has no built-in price for `google:gemini-3.5-flash`; `google:gemini-3-flash` and `gemini-2.5-flash` are priced. The full chrono Jest suite takes 276 s.
+- Note: maxFiles 3 → 40 is part of Phase 2b prompt 3, because `test/config.test.ts` checks the real nightshift.yml and Claude doesn't edit crew tests.
+- Next session should: Phase 2b (all 8 prompts), then Phase 3.

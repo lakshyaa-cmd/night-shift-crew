@@ -1,0 +1,20 @@
+# Tirion sessions
+
+Every change to the crew's source and tests (`src/`, `test/`) was written by Tirion (Sonar's coding agent, v0.5.0, GPT-6 Luna on a ChatGPT sign-in). The one exception is `33816e3`, which only added empty `src/` and `test/` folders with the CI config. Claude wrote the Tirion prompts, reviewed each change and made the commits. This table is built from the `Tirion-Session` commit trailers:
+
+```bash
+TZ=Asia/Kolkata git log --date=format-local:'%Y-%m-%d %H:%M' --format='%h|%(trailers:key=Tirion-Session,valueonly)|%ad|%s' main
+```
+
+| Commit | Tirion session | Date (IST) | Change | Files |
+|---|---|---|---|---|
+| 9b197ca | `sess_056890748785fc41` | 2026-12-20 03:55 | feat: scaffold strict ESM TypeScript project with Omega and Vitest coverage | `src/main.ts`, `test/main.test.ts` |
+| ef938ac | `sess_76dfd36172de06bc` | 2026-12-20 03:57 | feat: load and validate nightshift.yml config | `src/config.ts`, `test/config.test.ts` |
+| bff90bf | `sess_077b1b8207ffefa5` | 2026-12-20 04:02 | feat: append-only timeline log with JSONL twin | `src/log/timeline.ts`, `test/timeline.test.ts` |
+| 09c54f4 | `sess_206667f447d7b9c7` | 2026-12-20 04:32 | feat: durable seven-stage work items with kill -9 resume | `src/crew/stages.ts`, `src/main.ts`, `test/crew.test.ts` |
+| 6925880 | `sess_75daabd4a84d35a6` | 2026-12-20 11:07 | feat: resume receipt, --dry-run, target repo cleanup on resume | `src/crew/receipt.ts`, `src/crew/stages.ts`, `src/main.ts`, `test/crew.test.ts` |
+| 53e5554 | `sess_0d795dc4d4718423` | 2026-12-20 11:32 | feat: budget guard with a durable per-call spend ledger | `src/crew/budget.ts`, `src/crew/stages.ts`, `test/budget.test.ts`, `test/crew.test.ts` |
+| 2ae7090 | `sess_43f8325738c92d25` | 2026-12-20 11:47 | fix: recover an interrupted report over budget; break receipt/stages import cycle | `src/crew/receipt.ts`, `src/crew/stage-names.ts`, `src/crew/stages.ts`, `test/crew.test.ts` |
+| 47ec051 | `sess_3e4be4954629727d` | 2026-12-20 12:09 | feat: omega-sdk for agent/createOmega/tool; read .env from repo root first | `src/crew/stages.ts`, `src/main.ts`, `test/crew.test.ts`, `test/main.test.ts` |
+
+Before submission, the session transcripts will be exported to `docs/tirion-sessions/<id>.md`, with secrets removed (PHASES.md Phase 7 step 6). Add a row for each new Tirion commit.

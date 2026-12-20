@@ -34,7 +34,7 @@ past ones), fixes what Sonar flags, and tells you honestly what went wrong."*
 2. **Omega runs the agents** (`@future-agi/omega-core`, TypeScript, Node 22.18+).
 3. **SonarQube Cloud** on the repo with **the event's quality gate passing on `main`**, on real code with real coverage. The rules don't name the gate, so use SonarQube Cloud's built-in default **"Sonar way"**, untouched: never create a custom gate, never change or weaken it, never change its conditions to get green. (Ask in the WeMakeDevs Discord to confirm; if organizers name a different gate, use that.)
 4. Repo public, with an **open-source LICENSE (MIT, added 2026-12-19)**, a **README** and **no committed secrets**. Code, agents and SonarQube projects must be created during the hackathon (Dec 17-23); repo started 2026-12-19.
-5. `runs/` holds a timestamped log of **≥6 consecutive hours unattended**. Answering an agent counts as touching it.
+5. `runs/` holds a timestamped log of **≥6 consecutive hours unattended**. Answering an agent counts as touching it, and so does a manual kill: record the pull-the-plug test on the dry run or the backup run, never inside the real night's run.
 6. **Pull-the-plug test**: kill mid-job, restart, it resumes from the last saved step and redoes no finished work. Judges rerun this.
 7. Demo video **≤3 min**: Tirion building it, agents working, pull-the-plug test. Plus feedback form.
 8. No employer code or secrets. Keys only in `.env`.
@@ -85,7 +85,7 @@ Provider key: named in `$TIRION_HOME/config/user-settings.toml` (or `TIRION_SETT
 TypeScript, Jest, ~18k lines in `src/`, MIT, ~327 bug-fix commits (149 since 2022), 162 test files. Coverage not yet measured: measure in Phase 1. Fallbacks if coverage is too high: `jkbrzt/rrule`, `krisk/Fuse`.
 
 ## Schedule (IST)
-Dec 19-21 build (Phases 0-5) · Dec 21 afternoon dry run (Phase 6) · **Dec 21 night: 8-10h run** · Dec 22: video, 1-2 upstream PRs, social post, backup run (Phase 7) · Dec 23: submit with buffer (Phase 8).
+Dec 19-21 build (Phases 0-5, with 2b hardening before 3) · Dec 21 afternoon dry run (Phase 6) · **Dec 21 night: 8-10h run** · Dec 22: video, 1-2 upstream PRs, social post, backup run (Phase 7) · Dec 23: submit with buffer (Phase 8).
 
 ## Style: PONYTAIL (every session, every Tirion prompt)
 Write the smallest code that fully implements each feature. The features in this file are **decided: do not cut or shrink them** (the user reviewed a cut-down version and chose to keep the full plan). Reuse what exists (Omega, Tirion, git, Jest, Sonar API) before writing code; no new dependency for a few lines; no extra options or "for later" code beyond what is listed here. Never cut: the hard rules above, error handling that prevents data loss, secrets hygiene. Short, plain replies.

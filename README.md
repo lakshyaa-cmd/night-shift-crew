@@ -18,9 +18,11 @@ Seven Omega agents work as a team on one file at a time (one **work item**). Eac
 7. **Reporter** writes the morning shift-handover report.
 
 ## How it stays safe overnight
-Built on two Omega cookbook patterns:
-- **[39 · crash-safe workflow](https://github.com/future-agi/omega/tree/main/examples/cookbook/39-crash-safe-workflow):** every step is its own durable run (`DurableRunController` + `FileDurableRunStore` in `runs/state/`). After a `kill -9`, a restart skips finished steps, re-runs only the interrupted one, and cleans a half-finished git edit in the target repo.
-- **[41 · nightly scheduled agent](https://github.com/future-agi/omega/tree/main/examples/cookbook/41-nightly-scheduled-agent):** each step is queued once (`submitIfAbsent`, even if the crew is started twice) and drained by a `DurableRunWorker`.
+Each step of each work item is its own **durable run** in Omega (`DurableRunController` + `DurableRunWorker` + `FileDurableRunStore` in `runs/state/`), queued once with `submitIfAbsent`. After a `kill -9`, a restart skips finished steps, re-runs only the interrupted one, and cleans a half-finished git edit in the target repo.
+
+How this relates to the organizers' cookbook recipes:
+- **[39 · crash-safe workflow](https://github.com/future-agi/omega/tree/main/examples/cookbook/39-crash-safe-workflow):** the same goal (resume after `SIGKILL` without redoing finished steps). Recipe 39 does it with `defineWorkflow` + `AgentWorkflowRunner` checkpoints. The crew uses durable runs instead, one per step, because its work items are a queue of independent files rather than one graph.
+- **[41 · nightly scheduled agent](https://github.com/future-agi/omega/tree/main/examples/cookbook/41-nightly-scheduled-agent):** the same queue-once idea (a night's step is queued once, even if the crew is started twice) and a worker that drains it. Recipe 41 starts from cron with the `omega durable-task due-run` CLI. The crew is started once per night by hand, from a restart loop, and uses the TypeScript API.
 
 Every model and Tirion call's cost goes to `runs/state/spend.jsonl` as it returns; past `budgetUsd` the crew finishes its step, writes the report and stops.
 
@@ -45,14 +47,14 @@ npm test                          # unit + kill -9 tests
 ```
 For a fresh night, clear `runs/state/` first. Each step is logged with a timestamp to `runs/<date>/timeline.log` (and `timeline.jsonl`).
 
-**Pull-the-plug test:** start `npm run crew`, `kill -9` it mid-step, run `npm run crew:dry` to see the resume receipt (done-skipped / resumed / pending, time saved), then `npm run crew` again: it continues from the interrupted step and redoes nothing finished.
+**Pull-the-plug test:** start `npm run crew`, then kill it mid-step with `pkill -9 -f "tsx src/main.ts"` (killing only the `npm` process can leave the crew's `tsx` child running), run `npm run crew:dry` to see the resume receipt (done-skipped / resumed / pending, time saved), then `npm run crew` again: it continues from the interrupted step and redoes nothing finished.
 
 ## SonarQube checks
 SonarQube Cloud's **Free plan does not include Vortex** (SonarQube inside Tirion is a paid add-on). So every Tirion edit is checked locally with [eslint-plugin-sonarjs](https://github.com/SonarSource/SonarJS) and Tirion `/review`, and each PR gets the real SonarQube Cloud scan in CI; the crew only accepts a PR whose quality gate passes. Each PR in the morning report shows its verification chain: Sonar picked the file → sonarjs + `/review` checked the edit → PR gate passed → issue keys closed.
 
 ## AI tools used
-- **Tirion** wrote the crew's code.
-- **Claude** helped with planning, specs, Tirion prompts, CI config, docs and code review.
+- **Tirion** wrote the crew's code. Each code commit carries a `Tirion-Session` trailer; [docs/tirion-sessions.md](docs/tirion-sessions.md) lists every session with the commit and files it produced.
+- **Claude** helped with planning, specs, Tirion prompts, CI config, docs and code review, and made the git commits (so those commits also carry a `Claude-Session` trailer).
 
 ## License
 MIT, see [LICENSE](LICENSE).
