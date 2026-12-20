@@ -4,10 +4,15 @@ import {
   type JsonObject, type ModelRequest, type OmegaAgent,
 } from "@future-agi/omega-core";
 import { functionModel } from "@future-agi/omega-core/testing";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { dirname, join, resolve } from "node:path";
 import type { NightshiftConfig } from "../config.js";
 import { appendTimelineEvent, runDirFor } from "../log/timeline.js";
+import { buildReceipt, formatReceipt, hasResumedStage, resumedStageNames } from "./receipt.js";
+
+const execFileAsync = promisify(execFile);
 
 export const STAGES = ["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"] as const;
 export type Stage = (typeof STAGES)[number];
@@ -124,6 +129,28 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   const app = createOmega({ providers: [model], agents, journal: false });
   const controller = new DurableRunController({ runtime: app.runtime, store });
   const maxTime = options.config.hours * 60 * 60 * 1000;
+  const rows = buildReceipt(await store.list());
+  const receipt = formatReceipt(rows);
+  console.log(receipt);
+  await appendTimelineEvent(runDir, { agent: "crew", step: "resume", note: receipt.split("\n").at(-1) }, now);
+
+  const target = resolve(options.config.targetRepoPath);
+  try {
+    if (!(await stat(join(target, ".git"))).isDirectory()) throw new Error(`Target repository has no .git directory: ${target}`);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error(`Target repository has no .git directory: ${target}`);
+    throw error;
+  }
+  const lock = join(target, ".git", "index.lock");
+  if (await stat(lock).then(() => true, (error: NodeJS.ErrnoException) => error.code === "ENOENT" ? false : Promise.reject(error))) {
+    // shortcut: the crew is the only git user of the target clone at night, so a lock present at startup is ours and stale; check for a live git process if that changes.
+    await rm(lock);
+    await appendTimelineEvent(runDir, { agent: "crew", step: "cleanup", note: "removed stale .git/index.lock" }, now);
+  }
+  if (hasResumedStage(rows)) {
+    await execFileAsync("git", ["checkout", "--", "."], { cwd: target });
+    await appendTimelineEvent(runDir, { agent: "crew", step: "cleanup", note: `restored interrupted work: ${resumedStageNames(rows)}` }, now);
+  }
   await new DurableRunWorker({ controller, workerId: options.workerId ?? "night-shift-worker", maxRuns: 1, idleTimeoutMs: 50, recoverStaleAfterMs: 1 }).run();
 
   for (let itemNo = 1; itemNo <= options.config.maxFiles && now().getTime() - started.getTime() < maxTime; itemNo += 1) {

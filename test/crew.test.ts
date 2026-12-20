@@ -1,13 +1,17 @@
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { execFile as execFileCallback, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { agent, createOmega, DurableRunController, FileDurableRunStore, tool, type ModelRequest } from "@future-agi/omega-core";
+import { agent, createOmega, DurableRunController, FileDurableRunStore, tool, type DurableRunRecord, type ModelRequest } from "@future-agi/omega-core";
 import { functionModel } from "@future-agi/omega-core/testing";
 import { runCrew } from "../src/crew/stages.js";
+import { buildReceipt, dryRun, formatReceipt } from "../src/crew/receipt.js";
+
+const execFile = promisify(execFileCallback);
 
 const tempDirs: string[] = [];
 const children: ReturnType<typeof spawn>[] = [];
@@ -28,11 +32,26 @@ afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
 
-const config = {
-  targetRepoPath: "../chrono", targetRepoSlug: "lakshyaa-cmd/chrono", baseBranch: "master",
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const baseConfig = {
+  targetRepoPath: "", targetRepoSlug: "lakshyaa-cmd/chrono", baseBranch: "master",
   hours: 1, maxFiles: 1, budgetUsd: 5, model: "scripted", ruleAllowlist: [], sabotageMutants: 3,
 };
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+async function initTarget(root: string): Promise<string> {
+  const target = join(root, "target");
+  await mkdir(target, { recursive: true });
+  await execFile("git", ["init", target]);
+  await execFile("git", ["-C", target, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "initial"]);
+  await writeFile(join(target, "tracked.txt"), "original\n");
+  await execFile("git", ["-C", target, "add", "tracked.txt"]);
+  await execFile("git", ["-C", target, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "tracked file"]);
+  return target;
+}
+
+async function testConfig(root: string) {
+  return { ...baseConfig, targetRepoPath: await initTarget(root) };
+}
 
 function spawnCrew(root: string, delayMs: number) {
   const configPath = join(root, "nightshift.yml");
@@ -67,10 +86,75 @@ async function waitForInterruptedStage(root: string, processHandle: ReturnType<t
   throw new Error(`Timed out waiting for the sabotage stage: ${processHandle.output()}`);
 }
 
+function receiptRecord(item: string, stage: string, status: string, overrides: Partial<DurableRunRecord> = {}): DurableRunRecord {
+  return {
+    id: `${item}-${stage}`, agent: {} as DurableRunRecord["agent"], input: { input: "{}" }, status: status as DurableRunRecord["status"],
+    sessionId: "session", traceId: "trace", createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
+    checkpoints: [], metadata: { item, stage }, ...overrides,
+  };
+}
+
+describe("resume receipt", () => {
+  it("maps statuses, fills missing stages, and formats the summary", () => {
+    const records = ["succeeded", "queued", "running", "failed", "paused", "cancelled", "waiting_for_input"].map((status, index) =>
+      receiptRecord("item-1", ["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"][index]!, status));
+    const rows = buildReceipt(records);
+    expect(rows.map((row) => row.status)).toEqual(["done-skipped", "resumed", "resumed", "gave-up", "paused", "cancelled", "waiting_for_input"]);
+    expect(formatReceipt(rows)).toContain("resume receipt: done-skipped 1, resumed 2, pending 0, gave-up 1, time saved 0s");
+    expect(formatReceipt([])).toBe("resume receipt: fresh start, nothing to resume");
+  });
+
+  it("uses the last checkpoint then record id and calculates saved time", () => {
+    const records = [
+      receiptRecord("item-1", "scout", "succeeded", { startedAt: "2026-12-20T00:00:00Z", endedAt: "2026-12-20T00:00:12Z", checkpoints: [{ id: "first", status: "running", reason: "", createdAt: "" }, { id: "last", status: "succeeded", reason: "", createdAt: "" }] }),
+      receiptRecord("item-1", "test", "succeeded", { endedAt: "2026-12-20T00:00:02Z" }),
+    ];
+    const rows = buildReceipt(records);
+    expect(rows[0]).toMatchObject({ checkpoint: "last", savedMs: 12_000 });
+    expect(rows[1]).toMatchObject({ checkpoint: "item-1-test", savedMs: 2_000 });
+    expect(rows[2]).toMatchObject({ checkpoint: "-", savedMs: 0 });
+    expect(buildReceipt([receiptRecord("item-2", "scout", "succeeded")])[0]?.savedMs).toBe(0);
+  });
+
+  it("prints a fresh start without creating absent state", async () => {
+    const root = await tempDir();
+    const stateDir = join(root, "missing-state");
+    const output: string[] = [];
+    const log = console.log;
+    console.log = (text: string) => output.push(text);
+    try { await dryRun({ stateDir }); } finally { console.log = log; }
+    expect(output).toEqual(["resume receipt: fresh start, nothing to resume"]);
+    await expect(readFile(join(stateDir, "runs.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(root, "timeline.log"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("dry run only reads and prints existing state", async () => {
+    const root = await tempDir();
+    const config = await testConfig(root);
+    const runsDir = join(root, "runs");
+    const stateDir = join(runsDir, "state");
+    await runCrew({ config, runsDir, stateDir, delayMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z") });
+    const statePath = join(stateDir, "runs.json");
+    const before = await readFile(statePath);
+    const logPath = join(runsDir, "2026-12-20", "timeline.log");
+    await rm(logPath);
+    const gitBefore = (await execFile("git", ["-C", config.targetRepoPath, "status", "--porcelain"])).stdout;
+    const output: string[] = [];
+    const log = console.log;
+    console.log = (text: string) => output.push(text);
+    try { await dryRun({ stateDir }); } finally { console.log = log; }
+    expect(output[0]).toContain("resume receipt: done-skipped 7");
+    expect(await readFile(statePath)).toEqual(before);
+    await expect(readFile(logPath)).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await execFile("git", ["-C", config.targetRepoPath, "status", "--porcelain"])).stdout).toBe(gitBefore);
+  });
+});
+
 describe("durable work item stages", () => {
   it("runs the seven stages once with prior succeeded outputs in each handoff", async () => {
     const root = await tempDir();
     const now = () => new Date("2026-12-20T12:00:00.000Z");
+    const config = await testConfig(root);
     await runCrew({ config, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, now });
     const records = await new FileDurableRunStore(join(root, "runs/state/runs.json")).list();
     expect(records).toHaveLength(7);
@@ -83,7 +167,7 @@ describe("durable work item stages", () => {
       expect(handoff.previous).toHaveLength(index);
     }
     const timeline = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
-    expect(timeline.trim().split("\n")).toHaveLength(7);
+    expect(timeline.trim().split("\n")).toHaveLength(8);
   });
 
   it("recovers a stage left running and completes the item", async () => {
@@ -102,7 +186,8 @@ describe("durable work item stages", () => {
     const run = await controller.submit(staleAgent.spec, { input: JSON.stringify({ item: "item-1", file: "pending.ts", previous: [] }) }, { metadata: { item: "item-1", stage: "scout" } });
     expect((await controller.claim(run.id)).status).toBe("running");
 
-    await runCrew({ config, runsDir: join(root, "runs"), stateDir, delayMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z") });
+    const target = await initTarget(root);
+    await runCrew({ config: { ...baseConfig, targetRepoPath: target }, runsDir: join(root, "runs"), stateDir, delayMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z") });
     const records = await store.list();
     expect(records).toHaveLength(7);
     expect(records.every((record) => record.status === "succeeded")).toBe(true);
@@ -112,7 +197,7 @@ describe("durable work item stages", () => {
   it("logs a failed stage and continues with the next item", async () => {
     const root = await tempDir();
     const options = {
-      config: { ...config, maxFiles: 2 }, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"),
+      config: { ...baseConfig, targetRepoPath: await initTarget(root), maxFiles: 2 }, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"),
       delayMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z"), failStage: { item: "item-1", stage: "test" as const },
     };
     await runCrew(options);
@@ -124,14 +209,18 @@ describe("durable work item stages", () => {
     expect(log).toContain("gave up: test failed: injected stage failure");
     const before = log;
     await runCrew(options);
-    expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toBe(before);
+    const after = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
+    expect(after).toContain(before);
+    expect(after.trim().split("\n")).toHaveLength(before.trim().split("\n").length + 1);
+    expect(after).toContain(" | crew | resume |");
   });
 
   it("replays an interrupted stage's tool after SIGKILL without repeating finished stages", async () => {
     const root = await tempDir();
     await symlink(join(repoRoot, "node_modules"), join(root, "node_modules"), "dir");
+    const target = await initTarget(root);
     await writeFile(join(root, "nightshift.yml"), [
-      "targetRepoPath: ../chrono", "targetRepoSlug: lakshyaa-cmd/chrono", "baseBranch: master",
+      `targetRepoPath: ${join(root, "target")}`, "targetRepoSlug: lakshyaa-cmd/chrono", "baseBranch: master",
       "hours: 1", "maxFiles: 1", "budgetUsd: 5", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "",
     ].join("\n"));
     const first = spawnCrew(root, 1_500);
@@ -142,9 +231,17 @@ describe("durable work item stages", () => {
     expect(firstCode).toBeNull();
     expect(firstSignal).toBe("SIGKILL");
 
+    await writeFile(join(target, "tracked.txt"), "changed during interrupted stage\n");
+    await writeFile(join(target, "untracked.txt"), "keep me\n");
+    await writeFile(join(target, ".git/index.lock"), "stale");
     const restarted = spawnCrew(root, 1_500);
     const [code, signal] = await once(restarted.child, "close") as [number | null, NodeJS.Signals | null];
     expect({ code, signal, output: restarted.output() }).toMatchObject({ code: 0, signal: null });
+    expect(restarted.output()).toContain("done-skipped");
+    expect(restarted.output()).toContain("resumed");
+    expect(await readFile(join(target, "tracked.txt"), "utf8")).toBe("original\n");
+    expect(await readFile(join(target, "untracked.txt"), "utf8")).toBe("keep me\n");
+    await expect(readFile(join(target, ".git/index.lock"))).rejects.toMatchObject({ code: "ENOENT" });
     const records = await new FileDurableRunStore(join(root, "runs/state/runs.json")).list();
     expect(records, JSON.stringify(records.map((record) => ({ stage: record.metadata?.stage, status: record.status, error: record.error, content: record.output?.content })))).toHaveLength(7);
     expect(records.every((record) => record.status === "succeeded")).toBe(true);
@@ -155,16 +252,26 @@ describe("durable work item stages", () => {
     for (const stage of ["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"]) {
       expect(log.split("\n").filter((line) => line.endsWith(`handoff item-1: ${stage} complete`))).toHaveLength(1);
     }
+    expect(log).toContain("removed stale .git/index.lock");
+    expect(log).toContain("restored interrupted work: item-1/sabotage");
   }, 45_000);
+
+  it("rejects a target without a .git directory", async () => {
+    const root = await tempDir();
+    await expect(runCrew({ config: { ...baseConfig, targetRepoPath: join(root, "missing") }, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0 })).rejects.toThrow(`Target repository has no .git directory: ${join(root, "missing")}`);
+  });
 
   it("does not submit or run any stages again for an already finished item", async () => {
     const root = await tempDir();
+    const config = await testConfig(root);
     const options = { config, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z") };
     await runCrew(options);
+    await writeFile(join(config.targetRepoPath, "tracked.txt"), "modified after completion\n");
     const store = new FileDurableRunStore(join(root, "runs/state/runs.json"));
     const before = await store.list();
     await runCrew(options);
+    expect(await readFile(join(config.targetRepoPath, "tracked.txt"), "utf8")).toBe("modified after completion\n");
     expect(await store.list()).toEqual(before);
-    expect((await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).trim().split("\n")).toHaveLength(7);
+    expect((await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).trim().split("\n")).toHaveLength(9);
   });
 });
