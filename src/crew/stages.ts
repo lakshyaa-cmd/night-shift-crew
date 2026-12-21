@@ -17,6 +17,7 @@ import { STAGES, type Stage } from "./stage-names.js";
 export { STAGES, type Stage } from "./stage-names.js";
 import { appendSpend, assertCallBudget, guardModelProvider, modelSpendHook, nightSpentUsd, overBudget, stageSpentUsd } from "./budget.js";
 import { stageSucceeded } from "./stage-success.js";
+import { defaultGitDependencies, nightItemId, prepareItem, removeStaleIndexLock, type GitDependencies } from "./git.js";
 export { stageSucceeded } from "./stage-success.js";
 
 const execFileAsync = promisify(execFile);
@@ -33,6 +34,22 @@ type StageResult = ScoutResult | TestResult | SabotageResult | FixResult | GateR
 
 export type AttemptDecision = { kind: "done" } | { kind: "run"; attempt: number; waitMs: number; series: number } | { kind: "gaveUp"; reason: string } | { kind: "budget" };
 export type FailurePauseDecision = { kind: "none" } | { kind: "pause"; waitMs: number; recordId: string };
+
+function itemHasPendingWork(records: readonly DurableRunRecord[], item: string): boolean {
+  const current = records.filter((record) => record.metadata?.item === item);
+  if (current.some((record) => record.status === "queued" || record.status === "running")) return true;
+  if (current.some((record) => record.metadata?.pausedRetry === true && record.metadata?.pauseConsumed !== true)) return true;
+  const stages = new Set(current.map((record) => record.metadata?.stage).filter((stage): stage is Stage => typeof stage === "string"));
+  return [...stages].some((stage) => nextAttempt(records, item, stage, [0, 0], Date.now()).kind === "run");
+}
+
+function lastSucceededSha(records: readonly DurableRunRecord[]): string | undefined {
+  return records.filter((record) => stageSucceeded(record))
+    .sort((a, b) => String(a.endedAt ?? a.updatedAt).localeCompare(String(b.endedAt ?? b.updatedAt)))
+    .map((record) => parseResult(record.output?.toolResults?.[0]?.content))
+    .filter((result): result is { sha: string } => typeof result === "object" && result !== null && "sha" in result && typeof result.sha === "string")
+    .at(-1)?.sha;
+}
 
 export function pauseFitsHours(elapsedMs: number, waitMs: number, maxTimeMs: number): boolean {
   return elapsedMs + waitMs < maxTimeMs;
@@ -91,6 +108,7 @@ export interface CrewOptions {
   retryDelaysMs?: [number, number];
   stageCostUsd?: number;
   pauseMs?: number;
+  gitDependencies?: GitDependencies;
 }
 
 function makeScriptedModel(id = "scripted") {
@@ -133,8 +151,7 @@ function createStageAgent(stage: Stage, model: string, delayMs: number, runDir: 
           if (attempt + Number(data.series ?? 0) * 3 <= failedAttempts) throw new Error("injected stage failure");
         }
         await new Promise((resolve) => setTimeout(resolve, delayMs));
-        const result = placeholder(stage, data.file);
-        return result as unknown as JsonObject;
+        return placeholder(stage, data.file) as unknown as JsonObject;
       },
     });
     return agent({
@@ -298,6 +315,22 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   const model = options.config.model === "scripted" ? makeScriptedModel() : createProviderFromModel(options.config.model);
   const spendContext = { item: "-", stage: "-" };
   const reportProvider = makeScriptedModel("local-report");
+  const target = resolve(options.config.targetRepoPath);
+  const gitDeps = options.gitDependencies ?? defaultGitDependencies;
+  let outsideUntrackedLogged = false;
+  const itemBranch = (item: string) => `night-shift/${nightItemId(started, item)}`;
+  const prepare = (item: string, sha: string | undefined, fetch: boolean) => prepareItem(target, options.config, itemBranch(item), sha, { fetch }, {
+    ...gitDeps,
+    prepared: async (branch, value) => {
+      await gitDeps.prepared?.(branch, value);
+      await appendTimelineEvent(runDir, { agent: "crew", step: "git", sha: value, note: `prepared ${branch} at ${value}` }, now);
+    },
+    untrackedOutside: async (paths) => {
+      if (outsideUntrackedLogged) return;
+      outsideUntrackedLogged = true;
+      await appendTimelineEvent(runDir, { agent: "crew", step: "git", note: `ignoring untracked files outside src/ and test/: ${paths.join(", ")}` }, now);
+    },
+  });
   const metered = options.config.model === "scripted" || startupOverBudget ? model : createSpendBudgetedModelProvider(model, createSpendBudgetLedger({
     policy: { maxRunUsd: options.config.budgetUsd, mode: "block" },
     initialSpend: { inputTokens: 0, outputTokens: 0, totalTokens: 0, usd: await nightSpentUsd(stateDir, logTorn, options.config.maxCallUsd) },
@@ -313,24 +346,19 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   console.log(receipt);
   await appendTimelineEvent(runDir, { agent: "crew", step: "resume", note: receipt.split("\n").at(-1) }, now);
 
-  const target = resolve(options.config.targetRepoPath);
   try {
     if (!(await stat(join(target, ".git"))).isDirectory()) throw new Error(`Target repository has no .git directory: ${target}`);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error(`Target repository has no .git directory: ${target}`);
     throw error;
   }
-  const lock = join(target, ".git", "index.lock");
-  if (await stat(lock).then(() => true, (error: NodeJS.ErrnoException) => error.code === "ENOENT" ? false : Promise.reject(error))) {
-    // shortcut: the crew is the only git user of the target clone at night, so a lock present at startup is ours and stale; check for a live git process if that changes.
-    await rm(lock);
-    await appendTimelineEvent(runDir, { agent: "crew", step: "cleanup", note: "removed stale .git/index.lock" }, now);
-  }
+  const removedLock = await removeStaleIndexLock(target, gitDeps);
+  if (removedLock) await appendTimelineEvent(runDir, { agent: "crew", step: "cleanup", note: "removed stale .git/index.lock" }, now);
   const resumed = resumedStageNames(rows);
-  if (resumed.length) {
-    await execFileAsync("git", ["checkout", "--", "."], { cwd: target });
-    await appendTimelineEvent(runDir, { agent: "crew", step: "cleanup", note: `restored interrupted work: ${resumed.join(", ")}` }, now);
-  }
+  const storedAtStartup = await store.list();
+  const pendingItems = new Set(storedAtStartup.map((record) => record.metadata?.item).filter((item): item is string => typeof item === "string" && itemHasPendingWork(storedAtStartup, item)));
+  for (const item of pendingItems) await prepare(item, lastSucceededSha(storedAtStartup.filter((record) => record.metadata?.item === item)), false);
+  if (resumed.length) await appendTimelineEvent(runDir, { agent: "crew", step: "cleanup", note: `restored interrupted work: ${resumed.join(", ")}` }, now);
   if (startupOverBudget) {
     for (const record of await store.list()) {
       if ((record.status === "running" || record.status === "queued") && record.metadata?.stage !== "report") {
@@ -361,6 +389,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
     else if (recovered && stageSucceeded(recovered)) {
       const item = String(recovered.metadata?.item ?? "-");
       const stage = String(recovered.metadata?.stage ?? "unknown");
+
       const handoff = JSON.parse(recovered.input.input as string) as Handoff;
       await appendTimelineEvent(runDir, { agent: stage, step: stage, file: handoff.file, note: `handoff ${item}: ${stage} complete${Number(recovered.metadata?.attempt ?? 1) > 1 ? ` (attempt ${recovered.metadata?.attempt}/3)` : ""}; cost $${(await stageSpentUsd(stateDir, item, stage)).toFixed(2)}, total $${(await nightSpentUsd(stateDir, logTorn, options.config.maxCallUsd)).toFixed(2)}` }, now);
     }
@@ -377,7 +406,9 @@ export async function runCrew(options: CrewOptions): Promise<void> {
     let records = await store.list();
     const itemRecords = records.filter((record) => record.metadata?.item === item);
     const itemStartSpent = await nightSpentUsd(stateDir, logTorn, options.config.maxCallUsd);
-    if (overBudget(itemStartSpent, options.config) && itemRecords.length === 0) await logBudget(itemStartSpent);
+    const itemOverBudget = overBudget(itemStartSpent, options.config);
+    if (!itemOverBudget) await prepare(item, lastSucceededSha(itemRecords), itemRecords.length === 0);
+    if (itemOverBudget && itemRecords.length === 0) await logBudget(itemStartSpent);
     const pendingPause = itemRecords.find((record) => record.metadata?.pausedRetry === true && record.metadata?.pauseConsumed !== true);
     if (pendingPause && !overBudget(await nightSpentUsd(stateDir, logTorn, options.config.maxCallUsd), options.config)) {
       const pause = sameFailurePause(records, item, pendingPause.error ?? "unknown error", now().getTime(), pauseMs);
@@ -466,6 +497,10 @@ export async function runCrew(options: CrewOptions): Promise<void> {
         if (decision.waitMs) {
           await appendTimelineEvent(runDir, { agent: stage, step: stage, file, note: `waiting ${Math.ceil(decision.waitMs / 1000)}s more before attempt ${decision.attempt}/3` }, now);
           await new Promise((resolve) => setTimeout(resolve, decision.waitMs));
+        }
+        const retryableEdit = stage === "test" || stage === "sabotage" || stage === "fix";
+        if (retryableEdit && (decision.attempt >= 2 || decision.series >= 1)) {
+          await prepare(item, lastSucceededSha(await store.list().then((all) => all.filter((record) => record.metadata?.item === item))), false);
         }
         const handoff: Handoff = { item, file, previous, attempt: decision.attempt, series: decision.series, ...(budgetStopped && stage === "report" ? { stopped: "budget" as const } : {}) };
         if (stage !== "report") await assertCallBudget(stateDir, options.config, logTorn);

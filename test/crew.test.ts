@@ -12,6 +12,7 @@ import { functionModel } from "@future-agi/omega-core/testing";
 import { CrewAlreadyRunningError, nextAttempt, pauseFitsHours, runCrew, sameFailurePause } from "../src/crew/stages.js";
 import { nightSpentUsd } from "../src/crew/budget.js";
 import { buildReceipt, dryRun, formatReceipt } from "../src/crew/receipt.js";
+import { defaultGitDependencies } from "../src/crew/git.js";
 
 const execFile = promisify(execFileCallback);
 
@@ -42,12 +43,19 @@ const baseConfig = {
 
 async function initTarget(root: string): Promise<string> {
   const target = join(root, "target");
+  const origin = join(root, "lakshyaa-cmd", "chrono.git");
+  await mkdir(dirname(origin), { recursive: true });
+  await execFile("git", ["init", "--bare", "-b", "master", origin]);
   await mkdir(target, { recursive: true });
-  await execFile("git", ["init", target]);
+  await execFile("git", ["init", "-b", "master", target]);
+  await execFile("git", ["-C", target, "remote", "add", "origin", "https://github.com/lakshyaa-cmd/chrono.git"]);
+  await execFile("git", ["-C", target, "config", `url.${origin}.insteadOf`, "https://github.com/lakshyaa-cmd/chrono.git"]);
   await execFile("git", ["-C", target, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "initial"]);
+  await execFile("git", ["-C", target, "push", "-u", "origin", "master"]);
   await writeFile(join(target, "tracked.txt"), "original\n");
   await execFile("git", ["-C", target, "add", "tracked.txt"]);
   await execFile("git", ["-C", target, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "tracked file"]);
+  await execFile("git", ["-C", target, "push", "origin", "master"]);
   return target;
 }
 
@@ -58,7 +66,7 @@ async function testConfig(root: string) {
 function spawnCrew(root: string, delayMs: number, stageCostUsd = 0, failStage?: { item: string; stage: string; times?: number }, retryDelaysMs: [number, number] = [60_000, 300_000]) {
   const configPath = join(root, "nightshift.yml");
   const runsDir = join(root, "runs");
-  const code = `import { runCrew } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/crew/stages.ts")).href)}; import { loadConfig } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/config.ts")).href)}; await runCrew({ config: loadConfig(${JSON.stringify(configPath)}), runsDir: ${JSON.stringify(runsDir)}, stateDir: ${JSON.stringify(join(runsDir, "state"))}, delayMs: ${delayMs}, stageCostUsd: ${stageCostUsd}, failStage: ${JSON.stringify(failStage)}, retryDelaysMs: ${JSON.stringify(retryDelaysMs)} });`;
+  const code = `import { runCrew } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/crew/stages.ts")).href)}; import { loadConfig } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/config.ts")).href)}; await runCrew({ config: loadConfig(${JSON.stringify(configPath)}), runsDir: ${JSON.stringify(runsDir)}, stateDir: ${JSON.stringify(join(runsDir, "state"))}, delayMs: ${delayMs}, stageCostUsd: ${stageCostUsd}, failStage: ${JSON.stringify(failStage)}, retryDelaysMs: ${JSON.stringify(retryDelaysMs)}, gitDependencies: { exec: async (cmd, args, cwd) => { if (cmd === "lsof") throw Object.assign(new Error("none"), { code: 1, stdout: "" }); return (await import("node:child_process")).execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim(); }, sleep: async () => {} } });`;
   const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", code], {
     cwd: root,
     env: { ...process.env, OMEGA_HOME: join(root, "omega") },
@@ -302,7 +310,20 @@ describe("durable work item stages", () => {
       expect(handoff.previous).toHaveLength(index);
     }
     const timeline = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
-    expect(timeline.trim().split("\n")).toHaveLength(8);
+    expect(timeline.trim().split("\n")).toHaveLength(9);
+  });
+
+  it("keeps and warns once about untracked files outside src/test", async () => {
+    const root = await tempDir();
+    const runsDir = join(root, "runs");
+    const target = await initTarget(root);
+    await writeFile(join(target, "outside.txt"), "leave me\n");
+    await runCrew({ config: { ...baseConfig, targetRepoPath: target, maxFiles: 2 }, runsDir, stateDir: join(runsDir, "state"), delayMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z") });
+    const timeline = await readFile(join(runsDir, "2026-12-20/timeline.log"), "utf8");
+    const warnings = timeline.split("\n").filter((line) => line.includes("ignoring untracked files outside src/ and test/:"));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("outside.txt");
+    expect(await readFile(join(target, "outside.txt"), "utf8")).toBe("leave me\n");
   });
 
   it("marks a second interrupted recovery failed instead of crash-looping the same attempt", async () => {
@@ -344,17 +365,42 @@ describe("durable work item stages", () => {
     expect(records.find((record) => record.metadata?.stage === "scout" && record.metadata?.attempt === 2)?.status).toBe("succeeded");
   });
 
-  it("resumes a persisted same-error pause and starts the marked item's fresh series", async () => {
+  it("cleans a paused series-one retry back to the last succeeded stage sha", async () => {
     const root = await tempDir();
     const target = await initTarget(root);
     const stateDir = join(root, "runs/state");
     const store = new FileDurableRunStore(join(stateDir, "runs.json"));
+    await mkdir(join(target, "src"), { recursive: true });
+    await writeFile(join(target, "src", "checkpoint.ts"), "checkpoint\n");
+    await execFile("git", ["-C", target, "add", "src/checkpoint.ts"]);
+    await execFile("git", ["-C", target, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "checkpoint"]);
+    const sha = (await execFile("git", ["-C", target, "rev-parse", "HEAD"])).stdout.trim();
     const sourceTool = tool({ name: "test_work", description: "test", inputSchema: { handoff: "string" }, execute: () => ({ tests: "done", note: "done" }) });
     const sourceAgent = agent({ id: "night-shift-test", name: "Night Shift test", instructions: "test", model: "scripted", tools: [sourceTool] });
-    const controller = new DurableRunController({ runtime: createOmega({ agents: [sourceAgent], providers: [functionModel({ id: "scripted", respond: () => ({ content: "{}" }) })] }).runtime, store });
-    const run = await controller.submit(sourceAgent.spec, { input: JSON.stringify({ item: "item-1", file: "pending.ts", previous: [], attempt: 3 }) }, { metadata: { item: "item-1", stage: "test", attempt: 3, series: 0 } });
+    const scoutTool = tool({ name: "scout_work", description: "scout", inputSchema: { handoff: "string" }, execute: () => ({ file: "checkpoint.ts", sha, note: "checkpoint" }) });
+    const scoutAgent = agent({ id: "night-shift-scout", name: "Night Shift scout", instructions: "scout", model: "scripted", tools: [scoutTool] });
+    const controller = new DurableRunController({ runtime: createOmega({ agents: [sourceAgent, scoutAgent], providers: [functionModel({ id: "scripted", respond: () => ({ content: "{}" }) })] }).runtime, store });
+    const scout = await controller.submit(scoutAgent.spec, { input: JSON.stringify({ item: "item-1", file: "checkpoint.ts", previous: [] }) }, { metadata: { item: "item-1", stage: "scout", attempt: 1, series: 0 } });
+    await store.update(scout.id, { status: "succeeded", output: { content: "{}", toolResults: [{ ok: true, content: JSON.stringify({ file: "checkpoint.ts", sha, note: "checkpoint" }) }] } as unknown as DurableRunRecord["output"] });
+    const run = await controller.submit(sourceAgent.spec, { input: JSON.stringify({ item: "item-1", file: "checkpoint.ts", previous: [], attempt: 3 }) }, { metadata: { item: "item-1", stage: "test", attempt: 3, series: 0 } });
     await store.update(run.id, { status: "failed", error: "same error", endedAt: "2026-12-20T11:45:00.000Z", metadata: { item: "item-1", stage: "test", attempt: 3, series: 0, gaveUp: true, pausedRetry: true, pauseStartedAt: "2026-12-20T11:45:00.000Z" } });
-    await runCrew({ config: { ...baseConfig, targetRepoPath: target }, runsDir: join(root, "runs"), stateDir, delayMs: 0, pauseMs: 0, retryDelaysMs: [0, 0], now: () => new Date("2026-12-20T12:00:00.000Z") });
+    let prepares = 0;
+    const gitDependencies = {
+      ...defaultGitDependencies,
+      exec: async (command: string, args: string[], cwd: string) => command === "lsof"
+        ? Promise.reject(Object.assign(new Error("none"), { code: 1 }))
+        : defaultGitDependencies.exec(command, args, cwd),
+      prepared: async (_branch: string, preparedSha: string) => {
+        prepares += 1;
+        if (prepares < 3) await writeFile(join(target, "src", "checkpoint.ts"), "half edit\n");
+        else {
+          expect(preparedSha).toBe((await execFile("git", ["-C", target, "rev-parse", "--short", sha])).stdout.trim());
+          expect(await readFile(join(target, "src", "checkpoint.ts"), "utf8")).toBe("checkpoint\n");
+        }
+      },
+    };
+    await runCrew({ config: { ...baseConfig, targetRepoPath: target }, runsDir: join(root, "runs"), stateDir, delayMs: 0, pauseMs: 0, retryDelaysMs: [0, 0], gitDependencies, now: () => new Date("2026-12-20T12:00:00.000Z") });
+    expect(prepares).toBeGreaterThanOrEqual(3);
     expect((await store.list()).find((record) => record.metadata?.stage === "test" && record.metadata?.series === 1)?.status).toBe("succeeded");
   });
 
@@ -485,7 +531,7 @@ describe("durable work item stages", () => {
     await runCrew(options);
     const after = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
     expect(after).toContain(before);
-    expect(after.trim().split("\n")).toHaveLength(before.trim().split("\n").length + 1);
+    expect(after.trim().split("\n")).toHaveLength(before.trim().split("\n").length + 3);
     expect(after).toContain(" | crew | resume |");
   });
 
@@ -537,7 +583,8 @@ describe("durable work item stages", () => {
     expect(firstSignal).toBe("SIGKILL");
 
     await writeFile(join(target, "tracked.txt"), "changed during interrupted stage\n");
-    await writeFile(join(target, "untracked.txt"), "keep me\n");
+    await mkdir(join(target, "test"), { recursive: true });
+    await writeFile(join(target, "test", "untracked.test.ts"), "remove me\n");
     await writeFile(join(target, ".git/index.lock"), "stale");
     const restarted = spawnCrew(root, 1_500);
     const [code, signal] = await once(restarted.child, "close") as [number | null, NodeJS.Signals | null];
@@ -545,7 +592,7 @@ describe("durable work item stages", () => {
     expect(restarted.output()).toContain("done-skipped");
     expect(restarted.output()).toContain("resumed");
     expect(await readFile(join(target, "tracked.txt"), "utf8")).toBe("original\n");
-    expect(await readFile(join(target, "untracked.txt"), "utf8")).toBe("keep me\n");
+    await expect(readFile(join(target, "test", "untracked.test.ts"))).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(join(target, ".git/index.lock"))).rejects.toMatchObject({ code: "ENOENT" });
     const records = await new FileDurableRunStore(join(root, "runs/state/runs.json")).list();
     expect(records, JSON.stringify(records.map((record) => ({ stage: record.metadata?.stage, status: record.status, error: record.error, content: record.output?.content })))).toHaveLength(7);
@@ -741,8 +788,8 @@ describe("durable work item stages", () => {
     const store = new FileDurableRunStore(join(root, "runs/state/runs.json"));
     const before = await store.list();
     await runCrew(options);
-    expect(await readFile(join(config.targetRepoPath, "tracked.txt"), "utf8")).toBe("modified after completion\n");
+    expect(await readFile(join(config.targetRepoPath, "tracked.txt"), "utf8")).toBe("original\n");
     expect(await store.list()).toEqual(before);
-    expect((await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).trim().split("\n")).toHaveLength(9);
+    expect((await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).trim().split("\n")).toHaveLength(11);
   });
 });
