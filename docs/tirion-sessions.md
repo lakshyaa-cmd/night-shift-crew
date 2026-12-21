@@ -22,5 +22,6 @@ TZ=Asia/Kolkata git log --date=format-local:'%Y-%m-%d %H:%M' --format='%h|%(trai
 | 77fc0ca | `sess_5a0adbce7c25bcbd` | 2026-12-20 15:17 | fix: retry hardening (Phase 2b prompt 2d) | `src/crew/receipt.ts`, `src/crew/stage-success.ts`, `src/crew/stages.ts`, `src/main.ts`, `test/crew.test.ts`, `test/main.test.ts` |
 | cf961d7 | `sess_5a0adbce7c25bcbd` | 2026-12-20 17:59 | fix: end the item loop with a labeled break at the hours cap (Sonar S2310) | `src/crew/stages.ts` |
 | dcc0054 | `sess_fc7026dfd60d33d3` | 2026-12-20 18:46 | fix: budget hardening (Phase 2b prompt 3) | `nightshift.yml`, `src/config.ts`, `src/crew/budget.ts`, `src/crew/receipt.ts`, `src/crew/stages.ts`, `src/main.ts`, `test/budget.test.ts`, `test/config.test.ts`, `test/crew.test.ts`, `test/main.test.ts` |
+| fe2b102 | `sess_72381f9bfc02eb36` | 2026-12-21 22:37 | feat: git safety in the target clone (Phase 2b prompt 4) | `src/crew/git.ts`, `src/crew/stages.ts`, `test/crew.test.ts`, `test/git.test.ts` |
 
 Before submission, the session transcripts will be exported to `docs/tirion-sessions/<id>.md`, with secrets removed (PHASES.md Phase 7 step 6). Add a row for each new Tirion commit.
