@@ -6,11 +6,42 @@ One fresh session per phase. Start each session with:
 Each phase lists: **Goal · Who · Inputs · Steps / Tirion prompts · Done when · Handoff**.
 Tirion prompts are run by the user in Tirion, or headless:
 `tirion --cd ~/Desktop/Hackathons/"night shift"/night-shift-crew --prompt "<prompt>"`.
-After each Tirion prompt that changes code: run tests, commit with trailer `Tirion-Session: <id>`, and add its row to `docs/tirion-sessions.md`.
+After each Tirion prompt that changes code: run tests, commit with trailer `Tirion-Session: <id>`, and add its row to `docs/tirion-sessions.md`. Prompts in this file and in docs/ also end with: *"Run `npm run coverage` and report any new lines left uncovered."*
 Claude may refine a prompt before it runs (check Omega docs for exact API names) but does not write the crew code itself.
 **Ponytail:** add to every prompt: *"Smallest code that fully implements this; reuse Omega/Node/git built-ins; no extra dependencies or options beyond what's asked."* Do not drop any feature listed here.
 
 Status: ☐ = not started, ◐ = in progress, ☑ = done. Update the status line of the phase when you finish.
+
+## NOW (updated 2026-12-20 19:45 IST): read this first
+**Go/no-go: Dec 21 18:00 IST** (user decision).
+- **Plan A:** if there are 2 real PRs on the fork with a green Sonar decoration, the full night runs on Dec 21.
+- **Plan B:** otherwise the Dec 21 night runs Scout, Tester, Saboteur, Time Machine and Reporter for real. The fix, gate and ciWait stages return "not built" and the timeline says so: never a placeholder success. The full night moves to Dec 22 and the video to Dec 23 morning.
+- Start the night by 21:00 so `hours: 9` fits.
+
+**Where prompt text lives:** Phase 2b is only in [docs/phase-2b-tirion-prompts.md](docs/phase-2b-tirion-prompts.md). Phases 3-5 are in this file, each with a "Review additions" block. Read that block together with the prompts.
+
+**Order** (mark ☑ when committed):
+1. ◐ 2b-4 git safety (revised text)
+2. ☐ 2b-3c review fixes (split into 3c-a and 3c-b)
+3. ☐ 2b-6 timeline, redaction and 30-minute push, plus the scripted-model refusal
+4. ☐ P3-1 Sonar client
+5. ☐ P3-3 Tirion wrapper
+6. ☐ P3-3b checks
+7. ☐ P3-2 Scout, plus 2b-5 (handoffs in code, ciWait) and 2b-7 Scout choice
+8. ☐ P3-4 Tester (split 4a/4b), plus 2b-7 Tester choice
+9. ☐ P3-5 Saboteur
+10. ☐ P5-1 Time Machine
+11. ☐ P5-2 Reporter, plus 2b-8(a) (handover on every exit), P4-3 reviewer minutes, and "not built" stages for plan B
+12. ☐ User: pick the Fixer rule allowlist (only `typescript:S7773` today)
+13. ☐ P4-1 Fixer, then P4-2 Gate/ciWait (split 2a/2b/2c), plus 2b-7 Gate
+14. ☐ 1 h dry run on a priced model, with the recorded kill (restart with `npm run night`)
+15. ☐ 18:00 decision
+
+**Deferred to Dec 22:** 2b-8(b,c,d) (`crew:demo`, needed before submitting), P5-3 voice/Discord, and the Phase 7 transcript export.
+
+**Until 8(c) lands:** the crew does not refuse old state. Move it by hand, outside `runs/`: `mv runs/state ../old-state-<date>`.
+
+**Naming:** branch = `night-shift/<nightItemId>` (from prompt 4). Store ids stay `item-<n>`.
 
 ---
 
@@ -79,22 +110,15 @@ Manual check (pull-the-plug): `npm run crew`, wait for step 3 of item 1, `kill -
 
 ---
 
-## Phase 2b: Hardening before real calls (via Tirion)  ☐  (from the 2026-12-20 stress test)
+## Phase 2b: Hardening before real calls (via Tirion)  ◐  (1, 2, 2c, 2d, 3 done; 4 running; then 3c, 6; 5, 7 and 8(a) are merged into Phases 3 and 5; 8(b-d) on Dec 22)  (from the 2026-12-20 stress test)
 **Goal:** the night run survives errors, double starts, kills and leftover state, and its log can be checked from outside. **Who:** Tirion writes, Claude reviews. **Time:** 3-4 h. Run this **before Phase 3**: some fixes change the stage list and the saved state, and that must happen before real stage records exist.
 The full findings, with evidence, are in `docs/reviews/stress-test-2026-12-20.md`. The finding numbers (C = critical, H = high, M = medium, L = low) are given in brackets.
 **The current prompt text for 2c to 8 is in [docs/phase-2b-tirion-prompts.md](docs/phase-2b-tirion-prompts.md)**, which adds the fixes from the second review (`docs/reviews/recheck-prompts-1-2-2026-12-20.md`). Use that file; the numbered prompts below are the first version.
 Run the prompts in order. After each one, run the tests and commit with the `Tirion-Session` trailer.
 
-1. *"Run lock and supervisor [C3, C4]. (a) At the start of runCrew (not in --dry-run), take an exclusive lock: create runs/state/crew.lock with flag 'wx' containing process.pid. If the file exists and that pid is alive (process.kill(pid, 0)), exit 1 with 'another crew is running (pid N)'. If the pid is dead, log 'removed stale crew lock' to the timeline and take the lock. Remove the lock on every exit. (b) In main.ts, add a top-level catch that writes a redacted timeline line (agent crew, step crashed, note = error message) and exits 1. A finished night (hours, maxFiles or budget reached) exits 0. (c) Add scripts/night.sh: export OMEGA_HOME (default $HOME/.omega, so a launchd or sudo run uses the same store key), then loop `npm run crew` until it exits 0. Wait 60 s between restarts and stop after 20 restarts. Log each restart with its exit code to the timeline (append a line with agent supervisor) and, when it gives up, run `npm run crew -- --handover-only` (prompt 8). npm script `night` = `caffeinate -dimsu sh scripts/night.sh`. Add a test that two runCrew calls on one state dir cannot both run."*
-2. *"Retry with backoff instead of giving up [C3]. In stages.ts, a stage whose run fails (a thrown tool error, a model 429/5xx, a network error, or a failed tool result) is retried twice more, after 60 s and then 300 s (both configurable in CrewOptions so tests use 0). Each attempt is its own durable run with metadata { item, stage, attempt }. The submitIfAbsent duplicate check must match the attempt, so a resume never starts an extra attempt. Log 'retry <n>/3 <stage>: <reason>'. Only after attempt 3 fails is the item given up. Replace the `throw new Error('Stage … did not succeed')` with the same give-up path. A stage that is not succeeded and not failed after its worker run is given up with that reason, and the night continues with the next item. Test: a stage that fails twice then succeeds; a stage that always fails gives up the item and the next item runs."*
-3. *"Budget hardening [C5, C7, M torn line, L per-call cap]. budget.ts: appendSpend throws on a non-finite or negative usd. nightSpentUsd returns Infinity if any stored entry has a non-finite usd, so the crew counts as over budget. Torn lines (a kill mid-append): appendSpend starts its line with '\\n' when the file does not end with one, so a torn fragment never swallows the next entry; nightSpentUsd skips every line that is not valid JSON (anywhere in the file, not only the last) and logs one timeline warning 'skipped N torn spend line(s)'. Test: a torn line, then an append, then a restart counts the new entry and does not throw [found in review: skipping only a torn LAST line fails, because the next append lands right after it]. Add the nightshift.yml field maxCallUsd (number > 0, validated in config.ts). In nightshift.yml set maxFiles: 40 and maxCallUsd: 0.5, and update the config test's expected values to match [C2: with maxFiles 3 the night ends after about 2 h]. Before any model or Tirion call, refuse it if nightSpentUsd + maxCallUsd > budgetUsd. A real model (not 'scripted') must have a known Omega price (knownModelPrice / the built-in price list): if it has none, refuse to start with 'no price for <model>; pick a priced model'. When the night is over budget at startup, set every queued or running record whose stage is not report to status 'cancelled' (check the DurableRunRecord status type) with error 'stopped: budget' BEFORE any DurableRunWorker runs, so only the report can run. The receipt shows such records as 'stopped: budget'. Tests: NaN entry → over budget; torn line plus another append still reads; an over-budget restart more than 60 s after a kill runs only the report and does not crash."*
-4. *"Git safety in the target clone [C6, M index.lock, M branch check, H gh upstream]. Add src/crew/git.ts. Each stage that changes files in the target commits them on the item branch `night-shift/<item id>` with the trailers `Night-Shift-Item: <item id>` and (when there is one) `Tirion-Session`. Its stage result records `sha` (HEAD after that commit). Add `prepareItem(target, cfg, item, lastSha?)`: refuse if `git remote get-url origin` does not point to cfg.targetRepoSlug. For a new item: `git fetch origin`, `git checkout <baseBranch>`, `git reset --hard origin/<baseBranch>`, `git clean -fd -- src test`, then create the item branch. On resume of an item: `git checkout night-shift/<item id>`, `git reset --hard <sha of the last succeeded stage, else origin/<baseBranch>>`, `git clean -fd -- src test`. After it, `git status --porcelain` must be empty, or throw. Replace the startup `git checkout -- .` with prepareItem, and call it before every item and after any give-up. index.lock: remove it only if no git process is running (`pgrep -x git` finds none); otherwise wait 10 s and check again, three times. Add `assertSafePush(branch)`: only `night-shift/*` branches may be pushed, never baseBranch, and force pushes only with --force-with-lease. Every `gh` call passes `--repo <targetRepoSlug>` (and `--base <baseBranch>` for PRs), so it can never target the upstream repo. Tests against a temp git repo with a fake origin: a staged mutation, an untracked test file and a wrong branch are all gone after prepareItem; a push to master is refused."*
-5. *"Typed handoffs in code, not in model text [H11], unique item ids [H12], ciWait stage [H19]. (a) Item id = `<night id>-<n>`, where night id is the persisted start time as YYYYMMDD-HHmm (local time), so a new night never matches an earlier night's Night-Shift-Item commits. (b) Add `ciWait` to STAGES between gate and timeMachine (a placeholder for now, typed CiWaitResult { prNumber, headSha, verdict }). (c) The stage tool no longer receives the handoff from the model: keep the handoff in code (a Map keyed by item+stage+attempt, filled before submit and rebuilt from the durable records' input on resume). The model's tool arguments carry only the agent's own decision fields (prompt 7). Read each stage result from the successful entry in `output.toolResults`, not from `output.content`. A run where the tool ran 0 times or more than once is failed ('tool must run exactly once'), and prompt 2's retry rules apply. scoutFile reads the file from that tool result. Tests: a model that wraps its answer in a code fence, skips the tool or calls it twice."*
-6. *"Timeline you can trust [C8, L two files, L UTC vs IST, M secrets]. (a) Drop timeline.jsonl: write only timeline.log, one line per event, so the two can never disagree. (b) Times are local ISO time with the UTC offset (e.g. 2026-12-21T23:05:12+05:30), the same clock as the runs/<date> folder name. (c) Fill the tirionSession, sha and sonarAnalysis columns from the stage results whenever they are known. (d) Add a redact(text) helper: replace the values of every env var whose name matches /KEY|TOKEN|SECRET|PASSWORD|WEBHOOK/ with ***, and token-like patterns (ghp_, gho_, github_pat_, sqp_, squ_, AIza…) too. Use it on every timeline note and error. (e) Child processes (git, jest, tirion, gh) get a scrubbed env: drop GEMINI_API_KEY and SONAR_TOKEN unless that child needs it (check omega-core for a child-env scrub helper before writing one). (f) Every 30 minutes, at the end of a stage, commit runs/<date>/ (never runs/state/) in the crew repo with the message `run log <local time> [skip ci]` and push it to main. If the push fails, log it and keep running. GitHub's push times then show the log was written during the night. Tests: redact works; a push failure doesn't stop the crew."*
-7. *"Agents that decide [H10]. Keep the work in code, but give three agents a real choice that the model makes and the timeline records. Scout: code gives the top 5 candidate files (coverage, issue count) and the agent picks one, with tool args { file, reason }. Tester: for each test that failed or was flaky, the agent picks keep-fixed, drop, or flag-as-suspected-bug, with tool args { decisions: [{ test, action, reason }] }. Gatekeeper: Phase 4's defineCrew review → decide. Validate each choice in code (the file must be one of the 5 candidates, actions from the list), and fail the attempt if it is invalid. Log each decision with its reason. With the scripted model, the first option is chosen with reason 'scripted'."*
-8. *"Morning report on every exit and a demo mode [H16, H13, H18, M paths]. (a) Add writeHandover(runDir, store): it rebuilds runs/<date>/morning-report.md from the store and the timeline (this is a placeholder; Phase 5 fills in the sections). It is idempotent and is called on every exit path: hours reached, maxFiles reached, budget stop, and `--handover-only`. (b) Resolve nightshift.yml, runs/ and targetRepoPath from the crew repo root (from import.meta.url), not from the cwd. (c) Refuse to start a real run if runs/state/start-time is older than hours + 2 h ('runs/state is from an earlier night; move it to runs/old-state-<date>'), or if model is 'scripted'. (d) `--demo` (npm script crew:demo): scripted model, 20 s placeholder stages, state in runs/demo-state/ and logs in runs/demo-<date>/, and no network, git push or gh. Judges can run the pull-the-plug test with it without any keys. Tests for (c) and (d). Update the README's Run it section: `npm run night` for the real night, `npm run crew:demo` with `pkill -9 -f "src/main.ts"` for the pull-the-plug test."*
+(The first version of prompts 1-8 used to be here. It is superseded: use docs/phase-2b-tirion-prompts.md.)
 
-Manual check: `npm run crew:demo`, then `pkill -9 -f "src/main.ts"` during stage 3, then `npm run crew:dry` and `npm run crew:demo` again: it resumes. Start two copies at once: the second refuses. Force a stage failure: it retries, then the next item runs.
+Manual check (once 8(d) adds `crew:demo` on Dec 22; until then use `npm run crew` with `model: scripted`): `npm run crew:demo`, then `pkill -9 -f "src/main.ts"` during stage 3, then `npm run crew:dry` and `npm run crew:demo` again: it resumes. Start two copies at once: the second refuses. Force a stage failure: it retries, then the next item runs.
 **Done when:** all tests are green, the manual check passes, and the crew's Sonar gate is green on main.
 **Handoff:** record the new state layout (lock, attempts, item ids, ciWait) and the exit codes.
 
@@ -104,6 +128,46 @@ Manual check: `npm run crew:demo`, then `pkill -9 -f "src/main.ts"` during stage
 **Goal:** real work: pick a file, write tests that pass 3×, prove they catch planted bugs. **Time:** 5-6 h.
 **Sonar checks (decided 2026-12-20, Free plan only):** Vortex is a paid add-on, so every Tirion edit is checked locally by `eslint-plugin-sonarjs` (installed and run from the night-shift-crew repo, **never** added to chrono's package.json) plus Tirion `/review`; new issues block the handoff. The real SonarQube Cloud scan runs in chrono's CI on each PR (Phase 4). No local SonarQube Docker.
 Tirion prompts:
+**Review additions (2026-12-20, checked against omega-core 1.7.0 and chrono). These apply to the prompts below; paste them in with each prompt:**
+- **All prompts:**
+  - Keep `placeholder()` and the `delayMs` sleep only for `model: scripted`; real stages never sleep.
+  - Every child process (git, gh, jest, tirion, eslint) goes through an injectable `exec`, so tests stub it and coverage stays above 80%.
+  - Every stage tool ends with `commitStage` (prompt 4) and returns `sha`. Without it, a resumed later stage is reset to origin and the tests are lost.
+- **Handoffs (2b-5, merge into p2):**
+  - Put the handoff in `RunInput.metadata.handoff`. Inside the tool, `ctx.metadata` holds it plus item/stage/attempt/series and `durableRunId` (verified).
+  - The input text is plain instructions.
+  - Every stage agent uses `toolUseBehavior: 'stop_on_first_tool'` (verified: one model call, one tool result), so the real work (Tirion) can never run twice.
+  - Read `previous` from tool results, not `output.content` (stages.ts ~419), and drop the `JSON.parse(input.input)` reads (~364, ~398).
+  - Reuse the existing "tool ran 0 or >1 times → failed" check; don't write it again.
+  - Add `ciWait` to STAGES now; it returns "not built" until Phase 4.
+- **chrono tests import `../../src`,** so `jest --findRelatedTests <file>` runs about the whole suite (276 s). Use `npx jest --ci --runTestsByPath <test file> --json` everywhere.
+- **p1 (Sonar client):**
+  - Project key = `targetRepoSlug.replace('/', '_')`.
+  - Base URL is `https://sonarcloud.io` (`https://sonarqube.us` if TIRION_VORTEX_CLOUD=us), with `Authorization: Bearer`.
+  - Coverage: `api/measures/component_tree?component=<key>&qualifiers=FIL&metricKeys=coverage,uncovered_lines,lines_to_cover&ps=500&p=`. Issues: `api/issues/search?components=<key>:<path>&resolved=false&ps=500&p=`, stopping at 10 000.
+  - `project_status` has no revision. "Fresh" means the SonarQube Cloud check run on headSha is completed (`gh api repos/<slug>/commits/<sha>/check-runs`).
+  - Hand-written fixtures; injected fetch.
+- **p2 (Scout):**
+  - Exclude test files, `.d.ts` files, files with 0 `lines_to_cover`, and files already scouted tonight. Sort by uncovered_lines, then open issues (both descending).
+  - The skip list is `new FileMemoryStore('runs/skip-memory.json')` (gitignored, kept across nights), written on give-up or PR.
+  - Merge 2b-7's Scout choice here: the agent picks 1 of the top 5, validated in code, with its reason logged.
+- **p3 (Tirion wrapper):**
+  - Call `assertCallBudget` before each call. After it, `appendSpend`, or `appendUnpricedSpend` when there is no cost.
+  - Write the session id to `runs/state/tirion-sessions.jsonl` keyed by `durableRunId` as soon as it is known. Don't use `store.update`, which races the controller's final write.
+  - Exit 143 fails the attempt, and normal retries apply.
+  - Check `tirion --help` for the `--access` value that writes in `--cd` without asking.
+- **p3b (checks):**
+  - Add `eslint` as a dev dependency. Use `new ESLint({ cwd: chronoDir, overrideConfigFile: true, overrideConfig: [...] })` with typescript-eslint's parser and `sonarjs.configs.recommended`.
+  - `newIssues` compares counts per rule+file+message.
+  - Verify first that `/review` works headless: `tirion -p "/review" -p "Reply only JSON {blocking:[…]}" --mode ask`.
+- **p4 (Tester), split:**
+  - **4a:** Tirion may only create one new file under test/; any other diff means revert and fail. Run it 3 times. Write the file's lcov outside the target. `commitStage`.
+  - **4b:** the keep/drop/flag-suspected-bug decision (2b-7: a nested `app.runJson` inside the tool, through the budget guard) and the checkEdit loop.
+- **p5 (Saboteur):**
+  - Pick mutation sites with the `typescript` AST.
+  - A mutant only counts as caught if the suite compiled and at least one assertion failed.
+  - Restore the saved bytes in `finally`.
+  - Tirion deletes test cases that caught nothing, then `commitStage`.
 1. *"Add src/sonar/client.ts for SonarQube Cloud Web API (token from env): getFileMeasures(projectKey, branch|pullRequest) for coverage and uncovered_lines per file, searchIssues(projectKey, file, pullRequest?), getAnalysis/qualityGateStatus(analysisId or pullRequest). Retry with backoff on 429/5xx. Page issues with `ps=500` and follow `p` until all are read. For a PR, only trust a quality gate or issue result whose analysis revision equals the PR head sha; otherwise treat it as 'not analysed yet'. Unit-test with recorded fixtures."*
 2. *"Implement the Scout agent: rank chrono source files by (low coverage, many open issues), skip files in an Omega FileMemoryStore skip-list, skip locale files already >90% covered. Code builds the top 5 candidates; the Scout agent picks one with a reason (Phase 2b prompt 7) and returns {file, coverage, issueKeys, reason}."*
 3. *"Add src/tirion.ts: a wrapper that runs `tirion --prompt … --format result-json --prompt-permission-mode fail-on-ask --timeout N --cd <dir>` passing TIRION_VORTEX_* env through, parses final_text/outcome/session_id/usage, retries once on exit 75, treats 143 as timeout, stores session_id in the durable step so --resume can continue. If Tirion prints the session id before it finishes, or accepts a caller-chosen id (check `tirion --help`), write it to the stage's durable record metadata as soon as it is known, so a kill in the middle of a 15-minute call can still `--resume`; if it can't, say so in HANDOFF. Before each call, check the budget (Phase 2b prompt 3: refuse if nightSpentUsd + maxCallUsd > budgetUsd). After each call, append to spend.jsonl with `usage.turn.estimated_usd_micros / 1e6`; if usage has no cost, record 0 with `unpriced: true` (never NaN) and count it for the report. The child gets the scrubbed env from Phase 2b prompt 6, plus its TIRION_* variables. Never run the full chrono suite inside a Tirion call: Jest runs in crew code, outside the 900 s Tirion timeout. Also a `vortexPreflight()` run once at crew start: `tirion vortex status`, result written to the timeline only; it never exits or fails the run, and if it passes Tirion uses Vortex automatically. Unit-test with a fake tirion binary."*
@@ -119,8 +183,20 @@ Tirion prompts:
 **Goal:** safe Sonar fixes and one Sonar-approved PR per file. **Time:** 5-6 h.
 First (Claude): from Phase 1 issue stats, pick 3-5 behaviour-safe rule keys for `ruleAllowlist` (e.g. unused imports/vars, prefer-const, redundant boolean, duplicate string literal). Confirm with user.
 Tirion prompts:
+**Review additions (2026-12-20):**
+- **p1 (Fixer):**
+  - The lcov comes from the Tester.
+  - The cache key is `git rev-parse origin/<baseBranch>`.
+  - A "test file" is anything under test/ or matching `*.test|spec.ts`.
+  - A failed fix resets to the sabotage sha, and the stage succeeds with `fixed: []`, so the tests still ship.
+  - Never call Sonar issue transitions.
+- **p2, split into three:**
+  - **2a gate:** push with `--force-with-lease`, then reuse or create the PR via `gh pr list --head`.
+  - **2b ciWait:** the 25-minute clock starts at the first ciWait record's createdAt. "unsure" counts as a stage success.
+  - **2c decide:** defineCrew review → decide runs in ciWait after the Sonar results arrive. Code decides eligibility; the agent can only reject or send back. Clip inputs to 8192 chars. The scripted model must answer `runJson`. Use `metadata.round` for send-back, because `series` is taken. Merge 2b-7's Gatekeeper part here.
+- **p3 (reviewer minutes):** merged into the Reporter (Phase 5 p2). Formula: 2 + changed lines/20 + 3 per file.
 1. *"Implement the Fixer agent: given the file and its open Sonar issue keys filtered by ruleAllowlist, call Tirion with the exact issue list and the rule descriptions. Fixer may not edit test files (reject the diff if it does). Only fix issues on lines the new tests cover (use the item's lcov), so the PR's new-code coverage stays at or above Sonar way's 80%. The "before" full chrono suite result is cached per master sha (runs/state/suite-cache.json keyed by `git rev-parse <baseBranch>`), so it runs once per sha. Inside the fix loop use `npx jest --findRelatedTests <file>`; the full suite still runs after each fix. Before handoff run `checkEdit()` (sonarjs + /review) on the source file and block on new issues. If anything fails, revert and record why."*
-2. *"Implement the Gatekeeper as two durable stages after fix. `gate`: create branch night-shift/<file-slug>, commit with trailers Night-Shift-Item and Tirion-Session, push (only through `assertSafePush`), open a PR with `gh pr create --repo <targetRepoSlug> --base <baseBranch>` (never the upstream wanasit/chrono; idempotent: reuse the existing PR for the item, found by branch or the Night-Shift-Item trailer); its output, saved before any polling, is {prNumber, headSha}. `ciWait` (new stage between gate and timeMachine): poll the same PR's CI SonarQube Cloud result via the Web API client, `api/qualitygates/project_status?pullRequest=<n>` and `api/issues/search?pullRequest=<n>` (backoff), checking the analysis is for headSha; a resume polls the saved PR and never opens a second one. If CI hasn't reported after 25 min, mark the PR 'unsure' (left open, listed under Needs your attention) and move on. Accept only if quality gate passes AND file coverage rose AND targeted issue keys are closed; log the closed issue keys. On a failed gate revert: close the PR, delete the branch, record the reason. If not, send back to Fixer once with the findings; on second failure close the PR, record reason. Write a delta-ledger entry: before/after coverage, issues closed, gate, links. The accept/reject decision is a small `defineCrew({ app, tasks })` with two tasks: `review` (reviewer agent: reads the Tirion /review text and the diff; `outputSchema` {verdict, findings[]}) and `decide` (gatekeeper agent, `context: ['review']`, also gets the Sonar results as input; `outputSchema` {accept, reason, sendBackToFixer}); kick it off with `executionId: <item id>-<attempt>`."*
+2. *"Implement the Gatekeeper as two durable stages after fix. `gate`: the item branch `night-shift/<nightItemId>` already exists (prompt 4); commit with trailers Night-Shift-Item and Tirion-Session, push (only through `assertSafePush`), open a PR with `gh pr create --repo <targetRepoSlug> --base <baseBranch>` (never the upstream wanasit/chrono; idempotent: reuse the existing PR for the item, found by branch or the Night-Shift-Item trailer); its output, saved before any polling, is {prNumber, headSha}. `ciWait` (new stage between gate and timeMachine): poll the same PR's CI SonarQube Cloud result via the Web API client, `api/qualitygates/project_status?pullRequest=<n>` and `api/issues/search?pullRequest=<n>` (backoff), checking the analysis is for headSha; a resume polls the saved PR and never opens a second one. If CI hasn't reported after 25 min, mark the PR 'unsure' (left open, listed under Needs your attention) and move on. Accept only if quality gate passes AND file coverage rose AND targeted issue keys are closed; log the closed issue keys. On a failed gate revert: close the PR, delete the branch, record the reason. If not, send back to Fixer once with the findings; on second failure close the PR, record reason. Write a delta-ledger entry: before/after coverage, issues closed, gate, links. The accept/reject decision is a small `defineCrew({ app, tasks })` with two tasks: `review` (reviewer agent: reads the Tirion /review text and the diff; `outputSchema` {verdict, findings[]}) and `decide` (gatekeeper agent, `context: ['review']`, also gets the Sonar results as input; `outputSchema` {accept, reason, sendBackToFixer}); kick it off with `executionId: <item id>-<attempt>`."*
 3. *"Add 'reviewer minutes' estimate per PR (lines changed, files, sabotage score, gate) and a confidence level."*
 **Done when:** 2 real PRs on the fork with Sonar decoration green; one deliberately bad change gets rejected and logged.
 **Handoff:** PR links, rejection example, timings per file (needed to size the night run).
@@ -130,6 +206,15 @@ Tirion prompts:
 ## Phase 5: Bug Time Machine + Reporter (via Tirion)  ☐
 **Goal:** proof against real past bugs, and the morning report. **Time:** 4-5 h.
 Tirion prompts:
+**Review additions (2026-12-20):**
+- **p1 (Time Machine):**
+  - chrono may be a shallow clone: run `git fetch --unshallow` (or `--depth=2000`) once, outside any stage, and log it.
+  - Use `git worktree add` under the OS temp dir, never inside chrono's tree; remove it in `finally` and run `git worktree prune` at crew start.
+  - A bug counts only if the test fails on the parent and passes on HEAD; a compile error on the parent counts as "can't tell", not caught.
+- **p2, split into two:**
+  - **2a item summary:** each item writes a short summary record (stages, results, reviewer minutes = 2 + changed lines/20 + 3 per file, confidence) to its durable output. Stages that are not built yet (Plan B: fix, gate, ciWait) report "not built", never a placeholder success.
+  - **2b writeHandover:** builds the report only from durable records and the timeline, on every exit path, including after a budget stop (then on a local no-cost model, and the report says so).
+- **p3 (voice note):** skip `say` with a logged note when not on macOS. Discord webhook stays optional and is deferred to Dec 22.
 1. *"Implement the Time Machine agent: find commits in chrono's history touching the file whose message matches /fix|bug/i (needs `git fetch --depth=2000`), for up to 5 of them check out the parent commit in a temporary git worktree, copy in the new test file, run it; a failing test there that passes on HEAD = 'would have caught this bug'. Record commit links. Clean up worktrees."*
 2. *"Implement the Reporter: write runs/<date>/morning-report.md and a self-contained morning-report.html (filling in the `writeHandover` placeholder from Phase 2b, which runs on every exit path) with sections in this order: What went wrong (crashes recovered, files given up, tests dropped, mutants missed, rate-limit stalls, with reasons) · Needs your attention (suspected bugs, low-confidence PRs) · What it did (merge-first list sorted by reviewer minutes, a verification chain per PR: Sonar picked the file (coverage, issues) → sonarjs + /review checked the edit → PR gate passed → issue keys closed, Sonar before/after ledger, sabotage totals, real bugs caught, resume timeline). Say plainly that Vortex isn't on SonarQube Cloud's Free plan, so edits are checked with eslint-plugin-sonarjs + Tirion /review and the PR's SonarQube Cloud scan. Max one screen above the fold. Also open/update one GitHub issue 'Night shift handover <date>' on the fork with the markdown."*
 3. *"Generate a ~60 second spoken handover script from the report (plain sentences, what went wrong first) and save handover.aiff with macOS `say -o`. Optional: post a short summary + links to DISCORD_WEBHOOK_URL if set."*
@@ -140,10 +225,11 @@ Tirion prompts:
 
 ## Phase 6: Dry run, hardening, the real night  ☐  (Dec 21)
 **Goal:** a clean 8-10 h unattended run logged in runs/. **Time:** afternoon + night.
+**Go/no-go (user decision, 2026-12-20): decide at 6 PM IST on Dec 21.** If there are 2 real PRs on the fork with a green Sonar decoration, the full night runs on Dec 21. If not, the Dec 21 night is a real ≥6 h run of Scout, Tester, Saboteur, Time Machine and Reporter, with the Fix and Gate stages logged honestly as not built yet, and the full run moves to Dec 22 night (video Dec 23 morning). See `docs/reviews/recheck-2c-2d-3-2026-12-20.md` for the merge and order plan.
 1. 1-hour dry run on Gemini free tier: watch rate limits, cost and time per file. Fix only blockers (via Tirion). **Record the pull-the-plug test on this dry run** (screen recording: `pkill -9 -f "src/main.ts"` mid-stage, `npm run crew:dry`, restart). Never kill the real night run: a manual kill counts as touching it under hard rule 5.
-2. Before the night, move the dry run's state away: `mv runs/state runs/old-state-<date>` (the crew refuses old state anyway). Set `nightshift.yml`: hours 9, maxFiles 40 (so hours, not maxFiles, ends the run; lower it only if the dry run shows a budget risk), a priced Gemini model (not `scripted`), maxCallUsd, budgetUsd.
+2. Before the night, move the dry run's state away: `mv runs/state ../old-state-<date>`, outside `runs/` so it is never committed (the crew does not refuse old state until prompt 8(c)). Set `nightshift.yml`: hours 9, maxFiles 40 (so hours, not maxFiles, ends the run; lower it only if the dry run shows a budget risk), a priced Gemini model (not `scripted`), maxCallUsd, budgetUsd.
 3. Mac: plugged in, **lid open** (caffeinate does not stop sleep when the lid is closed on battery), Wi-Fi on. Start with `npm run night` (supervisor + caffeinate + OMEGA_HOME). Then don't touch it: a crash restarts by itself and is logged.
-4. During the night the crew pushes runs/<date>/ every 30 minutes, so GitHub's push times back up the log. Nothing to do by hand.
+4. Once prompt 6(f) is in, the crew pushes runs/<date>/ every 30 minutes, so GitHub's push times back up the log. Until then, push runs/<date>/ in the morning, without editing it.
 5. Morning: check the morning report and push the final runs/<date>/ (never runs/state/). Never edit anything in runs/.
 **Done when:** ≥6 consecutive hours logged with timestamps, report generated, PRs open.
 **Handoff:** run stats, issues to fix, best PR candidates.

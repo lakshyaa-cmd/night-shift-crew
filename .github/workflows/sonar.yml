@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 22
 
-      # The Node project is created in Phase 2; until then only the scan runs.
+      # Tests with lcov coverage first, so the scan imports real coverage.
       - if: hashFiles('package-lock.json') != ''
         run: npm ci --ignore-scripts && npm run coverage
 

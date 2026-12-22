@@ -7,7 +7,7 @@ Built for the WeMakeDevs **Night Shift** hackathon with **Tirion** (Sonar's codi
 > Work in progress: the crew, durability, resume receipt and budget guard work today. The stage agents still do placeholder work (Phases 3-5 in [PHASES.md](PHASES.md) fill them in).
 
 ## What the agents do
-Seven Omega agents work as a team on one file at a time (one **work item**). Each finishes its step and hands its typed result to the next:
+Seven Omega agents work as a team on one file at a time (one **work item**). Each finishes its step and hands its typed result to the next (today the handoff passes through the model's answer; Phase 2b prompt 5 moves it into code):
 
 1. **Scout** picks the next weak file from SonarQube Cloud (low coverage, many open issues).
 2. **Tester** has Tirion write tests for that file and keeps only tests that pass 3 times in a row.
@@ -18,13 +18,13 @@ Seven Omega agents work as a team on one file at a time (one **work item**). Eac
 7. **Reporter** writes the morning shift-handover report.
 
 ## How it stays safe overnight
-Each step of each work item is its own **durable run** in Omega (`DurableRunController` + `DurableRunWorker` + `FileDurableRunStore` in `runs/state/`), queued once with `submitIfAbsent`. After a `kill -9`, a restart skips finished steps, re-runs only the interrupted one, and cleans a half-finished git edit in the target repo.
+Each step of each work item is its own **durable run** in Omega (`DurableRunController` + `DurableRunWorker` + `FileDurableRunStore` in `runs/state/`), queued once with `submitIfAbsent`. After a `kill -9`, a restart skips finished steps, re-runs only the interrupted one, and restores tracked files the interrupted step changed in the target repo (`git checkout -- .`). A full per-item reset of the target branch, including new untracked files, comes with Phase 2b prompt 4.
 
 How this relates to the organizers' cookbook recipes:
 - **[39 · crash-safe workflow](https://github.com/future-agi/omega/tree/main/examples/cookbook/39-crash-safe-workflow):** the same goal (resume after `SIGKILL` without redoing finished steps). Recipe 39 does it with `defineWorkflow` + `AgentWorkflowRunner` checkpoints. The crew uses durable runs instead, one per step, because its work items are a queue of independent files rather than one graph.
 - **[41 · nightly scheduled agent](https://github.com/future-agi/omega/tree/main/examples/cookbook/41-nightly-scheduled-agent):** the same queue-once idea (a night's step is queued once, even if the crew is started twice) and a worker that drains it. Recipe 41 starts from cron with the `omega durable-task due-run` CLI. The crew is started once per night by hand, from a restart loop, and uses the TypeScript API.
 
-Every model and Tirion call's cost goes to `runs/state/spend.jsonl` as it returns; past `budgetUsd` the crew finishes its step, writes the report and stops.
+Each model call's cost goes to `runs/state/spend.jsonl` as it returns (Tirion calls are added in Phase 3). The crew stops before any stage or model call that could take spend past `budgetUsd` (spent + `maxCallUsd` > budget), then runs only the report and exits.
 
 ## Setup
 Needs Node.js 22.18+, git, the [GitHub CLI](https://cli.github.com/) (`gh auth login`) and [Tirion](https://www.tirioncode.com/docs/) signed in.
@@ -37,24 +37,29 @@ cd night-shift-crew && npm ci
 cp .env.example .env && chmod 600 .env                     # fill in the keys (../.env also works)
 ```
 
-Settings (target repo, hours, max files, budget, model, Sonar rule allowlist) are in [nightshift.yml](nightshift.yml).
+Settings (target repo, hours, max files, budget, per-call margin `maxCallUsd`, model, Sonar rule allowlist, sabotage mutants) are in [nightshift.yml](nightshift.yml).
 
 ## Run it
 ```bash
 npm run crew:dry                  # print the resume receipt only; changes nothing
-npm run night                     # the night run: restart loop under caffeinate; survives closing Terminal; output in runs/night.out; Ctrl-C stops it
+npm run night                     # macOS only (uses caffeinate). The night run: restart loop under caffeinate; survives closing Terminal; output in runs/night.out; Ctrl-C stops it
 npm test                          # unit + kill -9 tests
 ```
 For a fresh night, clear `runs/state/` first. A run lock prevents two crews from running at once. The restart loop logs exits and stops after 20 crash-loop restarts (reset after a run lasts over 10 minutes). Stage/model failures retry up to three attempts with backoff. Each step is logged with a timestamp to `runs/<date>/timeline.log` (and `timeline.jsonl`).
 
-**Pull-the-plug test:** start `npm run crew`, then kill it mid-step with `pkill -9 -f "src/main.ts"` (it matches both the `tsx` launcher and its `node` child, which holds the run lock; `pkill -f "tsx src/main.ts"` misses that child, and the restart is then refused), run `npm run crew:dry` to see the resume receipt (done-skipped / resumed / pending, time saved), then `npm run crew` again: it continues from the interrupted step and redoes nothing finished.
+**Pull-the-plug test** (needs no API keys while `nightshift.yml` has `model: scripted`): start `npm run crew`, then kill it mid-step with `pkill -9 -f "src/main.ts"` (it matches both the `tsx` launcher and its `node` child, which holds the run lock; `pkill -f "tsx src/main.ts"` misses that child, and the restart is then refused), run `npm run crew:dry` to see the resume receipt (done-skipped / resumed / pending, time saved), then `npm run crew` again: it continues from the interrupted step and redoes nothing finished.
 
 ## SonarQube checks
 SonarQube Cloud's **Free plan does not include Vortex** (SonarQube inside Tirion is a paid add-on). So every Tirion edit is checked locally with [eslint-plugin-sonarjs](https://github.com/SonarSource/SonarJS) and Tirion `/review`, and each PR gets the real SonarQube Cloud scan in CI; the crew only accepts a PR whose quality gate passes. Each PR in the morning report shows its verification chain: Sonar picked the file → sonarjs + `/review` checked the edit → PR gate passed → issue keys closed.
 
 ## AI tools used
-- **Tirion** wrote the crew's code. Each code commit carries a `Tirion-Session` trailer; [docs/tirion-sessions.md](docs/tirion-sessions.md) lists every session with the commit and files it produced.
-- **Claude** helped with planning, specs, Tirion prompts, CI config, docs and code review, and made the git commits (so those commits also carry a `Claude-Session` trailer).
+- **Tirion** (Sonar's coding agent, v0.5.0, GPT-6 Luna via a ChatGPT sign-in) wrote all of the crew's source and tests (`src/`, `test/`, `scripts/`). Each of those commits carries a `Tirion-Session` trailer, and [docs/tirion-sessions.md](docs/tirion-sessions.md) lists every session with its commit and the source, test and script files it changed. The one exception is `33816e3`, which only added empty folders and the CI config.
+- **Claude (Claude Code)** acted as tech lead: specs and Tirion prompts ([docs/phase-2b-tirion-prompts.md](docs/phase-2b-tirion-prompts.md)), CI and Sonar config, docs, code review (including Claude subagents stress-testing the crew, see [docs/reviews/](docs/reviews/)), and running git. That is why commits also carry a `Claude-Session` trailer; those links are private to the author. Claude wrote none of the crew's source code. The ponytail plugin (a smallest-change coding style) was used in those Claude sessions.
+- **Gemini** is the model the Omega agents run on at night (`GEMINI_API_KEY`); it is a runtime dependency, not a coding tool.
+
+## SonarQube Cloud projects
+- Crew: [lakshyaa-cmd_night-shift-crew](https://sonarcloud.io/project/overview?id=lakshyaa-cmd_night-shift-crew)
+- Target fork: [lakshyaa-cmd_chrono](https://sonarcloud.io/project/overview?id=lakshyaa-cmd_chrono)
 
 ## License
 MIT, see [LICENSE](LICENSE).

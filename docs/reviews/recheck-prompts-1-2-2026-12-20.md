@@ -1,5 +1,7 @@
 # Re-check of Phase 2b prompts 1-2 (074253e, 3583362), 2026-12-20
 
+> Note: every reviewer here, the "judge" included, is a Claude subagent role-playing that view. Scores are our own estimates, not the organizers'.
+
 Three reviewers looked at this: one tried to break the run lock and supervisor, one tried to break retry with backoff, and one re-scored the entry as a judge and checked prompt 3. They worked only in /tmp copies. Tests: 54/54 pass, the same on 3 runs, and tsc is clean.
 Judge score: about **34/100 now** (it was 29), and about 70 if the plan lands.
 

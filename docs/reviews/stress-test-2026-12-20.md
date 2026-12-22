@@ -1,5 +1,7 @@
 # Night Shift Crew: stress test (2026-12-20)
 
+> Note: every reviewer here, the "judge" included, is a Claude subagent role-playing that view. Scores are our own estimates, not the organizers'.
+
 Two independent reviewers: a hackathon judge (rules and rubric) and an adversarial engineer (ran the code in /tmp copies and tried to break it). Nothing in either repo was changed.
 Tags: [R] = reproduced, [I] = inferred from code. Lines are `src/crew/stages.ts` unless noted.
 
@@ -28,7 +30,7 @@ Tags: [R] = reproduced, [I] = inferred from code. Lines are `src/crew/stages.ts`
 15. **`gh pr create` may target upstream wanasit/chrono.** [I] Fix: always pass `--repo lakshyaa-cmd/chrono --base master`.
 16. **There is no night-level morning report.** The report is per item, and a time cap mid-item skips it (line 277). This costs the Best Morning Report bonus. Fix: write an aggregate report on every exit path.
 17. **The README misstates cookbook 39 and 41.** 39 uses `defineWorkflow`, and 41 is cron plus `due-run`. The crew uses neither. Fix: describe it accurately or adopt them.
-18. **Judges can't rerun the kill test after Phase 3.** It needs all the keys, and `kill -9` on npm can leave the tsx child alive. Fix: an offline `crew:demo` mode and `pkill -9 -f "tsx src/main.ts"`.
+18. **Judges can't rerun the kill test after Phase 3.** It needs all the keys, and `kill -9` on npm can leave the tsx child alive. Fix: an offline `crew:demo` mode and `pkill -9 -f "tsx src/main.ts"` *(superseded: that misses the lock-holding node child; use `pkill -9 -f "src/main.ts"`, fixed in 7ede613)*.
 19. **The `ciWait` stage is missing** from STAGES (`stage-names.ts:1`). Add it before real state exists.
 
 ## Medium
