@@ -40,6 +40,7 @@ export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const baseConfig = {
   targetRepoPath: "", targetRepoSlug: "lakshyaa-cmd/chrono", baseBranch: "master",
   hours: 1, maxFiles: 1, budgetUsd: 5, maxCallUsd: 0.01, model: "scripted", ruleAllowlist: [], sabotageMutants: 3,
+  tirionProvider: "claude_code", tirionModel: "claude-sonnet-5-6", tirionUntil: "2026-12-24T00:00:00+05:30",
 };
 
 export async function initTarget(root: string): Promise<string> {

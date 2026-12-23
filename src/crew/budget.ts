@@ -14,6 +14,8 @@ export interface SpendEntry {
   item: string;
   stage: string;
   usd: number;
+  /** Paid by a subscription: recorded, not counted as spend. */
+  coveredUsd?: number;
   unpriced?: true;
 }
 

@@ -18,6 +18,9 @@ const validConfig = {
   model: "scripted",
   ruleAllowlist: ["typescript:S7773"],
   sabotageMutants: 3,
+  tirionProvider: "claude_code",
+  tirionModel: "claude-sonnet-5-6",
+  tirionUntil: "2026-12-24T00:00:00+05:30",
 };
 
 describe("config validation", () => {
@@ -27,7 +30,8 @@ describe("config validation", () => {
     tempDirs.push(root);
     await writeFile(join(root, "sample.yml"), [
       "targetRepoPath: ../chrono", "targetRepoSlug: lakshyaa-cmd/chrono", "baseBranch: master", "hours: 9", "maxFiles: 40",
-      "budgetUsd: 5", "maxCallUsd: 0.5", "model: scripted", "ruleAllowlist:", "  - typescript:S7773", "sabotageMutants: 3", "",
+      "budgetUsd: 5", "maxCallUsd: 0.5", "model: scripted", "ruleAllowlist:", "  - typescript:S7773", "sabotageMutants: 3",
+      "tirionProvider: claude_code", "tirionModel: claude-sonnet-5-6", 'tirionUntil: "2026-12-24T00:00:00+05:30"', "",
     ].join("\n"));
     expect(loadConfig(join(root, "sample.yml"))).toEqual(validConfig);
   });
@@ -43,6 +47,12 @@ describe("config validation", () => {
     ["model", " "],
     ["ruleAllowlist", ["valid", 2]],
     ["sabotageMutants", -1],
+    ["tirionProvider", undefined],
+    ["tirionModel", " "],
+    ["tirionUntil", undefined],
+    ["tirionUntil", "2026-12-24T00:00:00"],
+    ["tirionUntil", "2026-02-30T00:00:00+05:30"],
+    ["tirionUntil", "2026-12-24T25:00:00+05:30"],
   ])("rejects invalid %s with a field-specific message", (field, value) => {
     expect(() => validateConfig({ ...validConfig, [field]: value })).toThrow(`field ${field}`);
   });

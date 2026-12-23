@@ -130,7 +130,7 @@ describe("main", () => {
   it("refuses an unpriced model with config exit code 2", async () => {
     const { cwd } = await createEnvTree();
     process.chdir(cwd);
-    await writeFile(join(cwd, "nightshift.yml"), "targetRepoPath: missing\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmaxCallUsd: 0.1\nmodel: unknown-unpriced-model\nruleAllowlist: []\nsabotageMutants: 1\n");
+    await writeFile(join(cwd, "nightshift.yml"), "targetRepoPath: missing\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmaxCallUsd: 0.1\nmodel: unknown-unpriced-model\nruleAllowlist: []\nsabotageMutants: 1\ntirionProvider: claude_code\ntirionModel: claude-sonnet-5-6\ntirionUntil: 2026-12-24T00:00:00+05:30\n");
     const errors: unknown[] = [];
     const log = console.error;
     console.error = (...args: unknown[]) => errors.push(args);
@@ -143,7 +143,7 @@ describe("main", () => {
   it("returns 2 for a target without a .git directory", async () => {
     const { cwd } = await createEnvTree();
     process.chdir(cwd);
-    await writeFile(join(cwd, "nightshift.yml"), "targetRepoPath: missing\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmaxCallUsd: 0.01\nmodel: scripted\nruleAllowlist: []\nsabotageMutants: 1\n");
+    await writeFile(join(cwd, "nightshift.yml"), "targetRepoPath: missing\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmaxCallUsd: 0.01\nmodel: scripted\nruleAllowlist: []\nsabotageMutants: 1\ntirionProvider: claude_code\ntirionModel: claude-sonnet-5-6\ntirionUntil: 2026-12-24T00:00:00+05:30\n");
     const errors: unknown[] = [];
     const log = console.error;
     console.error = (...args: unknown[]) => errors.push(args);
@@ -157,7 +157,7 @@ describe("main", () => {
     const target = join(cwd, "target");
     await execFile("git", ["init", target]);
     await execFile("git", ["-C", target, "remote", "add", "origin", "https://github.com/other/repo.git"]);
-    await writeFile(join(cwd, "nightshift.yml"), `targetRepoPath: ${target}\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmaxCallUsd: 0.01\nmodel: scripted\nruleAllowlist: []\nsabotageMutants: 1\n`);
+    await writeFile(join(cwd, "nightshift.yml"), `targetRepoPath: ${target}\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmaxCallUsd: 0.01\nmodel: scripted\nruleAllowlist: []\nsabotageMutants: 1\ntirionProvider: claude_code\ntirionModel: claude-sonnet-5-6\ntirionUntil: 2026-12-24T00:00:00+05:30\n`);
     const errors: unknown[] = [];
     const log = console.error;
     const info = console.log;
@@ -179,7 +179,7 @@ describe("main", () => {
     await execFile("git", ["-C", target, "config", `url.${origin}.insteadOf`, url]);
     await execFile("git", ["-C", target, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "initial"]);
     await execFile("git", ["-C", target, "push", "origin", "main"]);
-    await writeFile(join(cwd, "nightshift.yml"), `targetRepoPath: ${target}\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmaxCallUsd: 0.01\nmodel: scripted\nruleAllowlist: []\nsabotageMutants: 1\n`);
+    await writeFile(join(cwd, "nightshift.yml"), `targetRepoPath: ${target}\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmaxCallUsd: 0.01\nmodel: scripted\nruleAllowlist: []\nsabotageMutants: 1\ntirionProvider: claude_code\ntirionModel: claude-sonnet-5-6\ntirionUntil: 2026-12-24T00:00:00+05:30\n`);
     const dispatch = vi.spyOn(DurableRunController.prototype, "dispatch").mockRejectedValue(new Error("dispatch blew up"));
     const log = console.error;
     const info = console.log;
@@ -207,7 +207,7 @@ describe("main", () => {
     const target = join(cwd, "target");
     await mkdir(target);
     await execFile("git", ["init", target]);
-    await writeFile(join(cwd, "nightshift.yml"), `targetRepoPath: ${target}\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmaxCallUsd: 0.01\nmodel: scripted\nruleAllowlist: []\nsabotageMutants: 1\n`);
+    await writeFile(join(cwd, "nightshift.yml"), `targetRepoPath: ${target}\ntargetRepoSlug: example/repo\nbaseBranch: main\nhours: 1\nmaxFiles: 1\nbudgetUsd: 1\nmaxCallUsd: 0.01\nmodel: scripted\nruleAllowlist: []\nsabotageMutants: 1\ntirionProvider: claude_code\ntirionModel: claude-sonnet-5-6\ntirionUntil: 2026-12-24T00:00:00+05:30\n`);
     const startTime = (await execFile("ps", ["-ww", "-p", String(process.pid), "-o", "lstart="], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" } })).stdout.trim();
     await mkdir(join(cwd, "runs/state"), { recursive: true });
     await writeFile(join(cwd, "runs/state/crew.lock"), JSON.stringify({ pid: process.pid, startTime }));

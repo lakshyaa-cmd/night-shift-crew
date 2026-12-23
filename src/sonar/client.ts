@@ -41,16 +41,17 @@ export function createSonarClient({
     for (let attempt = 1; ; attempt += 1) {
       let failure = "network error";
       let waitMs: number | undefined;
+      let retryable = true;
       try {
         const response = await fetchFn(`${BASE_URL}/${request}`, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
         if (response.ok) return (await response.json()) as T;
         failure = `HTTP ${response.status}`;
-        if (response.status !== 429 && response.status < 500) attempt = Infinity;
+        if (response.status !== 429 && response.status < 500) retryable = false;
         else waitMs = retryAfterMs(response.headers.get("retry-after"));
       } catch {
         // The cause is dropped on purpose: an invalid-header error quotes the token.
       }
-      if (attempt >= MAX_TRIES) throw new Error(`SonarQube request failed: ${failure} for ${request}`);
+      if (!retryable || attempt >= MAX_TRIES) throw new Error(`SonarQube request failed: ${failure} for ${request}`);
       await sleep(waitMs ?? 1000 * 2 ** (attempt - 1));
     }
   }

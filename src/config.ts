@@ -15,6 +15,16 @@ export interface NightshiftConfig {
   model: string;
   ruleAllowlist: string[];
   sabotageMutants: number;
+  tirionProvider: string;
+  tirionModel: string;
+  /** ISO time with offset; no Tirion call runs after it. */
+  tirionUntil: string;
+}
+
+function isIsoWithOffset(value: string): boolean {
+  const day = /^(\d{4}-\d{2}-\d{2})T[\d:.]+(?:Z|[+-]\d{2}:\d{2})$/.exec(value)?.[1];
+  // Date.parse rolls 02-30 over into March, so the day is checked on its own.
+  return day !== undefined && Number.isFinite(Date.parse(value)) && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().startsWith(day);
 }
 
 export function validateConfig(value: unknown): NightshiftConfig {
@@ -23,7 +33,7 @@ export function validateConfig(value: unknown): NightshiftConfig {
   }
 
   const config = value as Record<string, unknown>;
-  const stringField = (field: "targetRepoPath" | "targetRepoSlug" | "baseBranch" | "model"): string => {
+  const stringField = (field: "targetRepoPath" | "targetRepoSlug" | "baseBranch" | "model" | "tirionProvider" | "tirionModel" | "tirionUntil"): string => {
     const result = config[field];
     if (typeof result !== "string" || result.trim() === "") {
       throw new ConfigLoadError(`nightshift.yml: field ${field} must be a non-empty string`);
@@ -50,6 +60,9 @@ export function validateConfig(value: unknown): NightshiftConfig {
   const maxCallUsd = numberField("maxCallUsd");
   if (maxCallUsd >= budgetUsd) throw new ConfigLoadError("nightshift.yml: maxCallUsd must be less than budgetUsd");
 
+  const tirionUntil = stringField("tirionUntil");
+  if (!isIsoWithOffset(tirionUntil)) throw new ConfigLoadError("nightshift.yml: field tirionUntil must be an ISO time with an offset");
+
   return {
     targetRepoPath: stringField("targetRepoPath"),
     targetRepoSlug: stringField("targetRepoSlug"),
@@ -61,6 +74,9 @@ export function validateConfig(value: unknown): NightshiftConfig {
     model: stringField("model"),
     ruleAllowlist,
     sabotageMutants: numberField("sabotageMutants"),
+    tirionProvider: stringField("tirionProvider"),
+    tirionModel: stringField("tirionModel"),
+    tirionUntil,
   };
 }
 

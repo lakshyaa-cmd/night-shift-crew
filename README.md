@@ -24,7 +24,7 @@ How this relates to the organizers' cookbook recipes:
 - **[39 · crash-safe workflow](https://github.com/future-agi/omega/tree/main/examples/cookbook/39-crash-safe-workflow):** the same goal (resume after `SIGKILL` without redoing finished steps). Recipe 39 does it with `defineWorkflow` + `AgentWorkflowRunner` checkpoints. The crew uses durable runs instead, one per step, because its work items are a queue of independent files rather than one graph.
 - **[41 · nightly scheduled agent](https://github.com/future-agi/omega/tree/main/examples/cookbook/41-nightly-scheduled-agent):** the same queue-once idea (a night's step is queued once, even if the crew is started twice) and a worker that drains it. Recipe 41 starts from cron with the `omega durable-task due-run` CLI. The crew is started once per night by hand, from a restart loop, and uses the TypeScript API.
 
-Each model call's cost goes to `runs/state/spend.jsonl` as it returns (Tirion calls are added in Phase 3). `maxCallUsd` is the most one call may cost: the crew stops before any stage or model call that could take spend past `budgetUsd` (spent + `maxCallUsd` > budget), then runs only the report, on a local template (no model) (the log says so), and exits. Omega also enforces `maxCallUsd` on every call: while the night is still under budget, a call it refuses is a failed attempt with the usual retries and give-up, and the night goes on to the next item.
+Each model call's cost goes to `runs/state/spend.jsonl` as it returns. The Tirion wrapper (`src/tirion.ts`, not used by any stage yet) records each call there too: the part a subscription covered is stored but not counted as spend, and the session id is saved in `runs/state/tirion-sessions.jsonl` as soon as Tirion prints it, so a killed call can be resumed. It waits out rate limits, never past the hours cap, and starts no call after `tirionUntil`. It resumes a call that stopped because a command needed approval (twice at most), and before a call it kills any Tirion that a killed crew left running. `maxCallUsd` is the most one call may cost: the crew stops before any stage or model call that could take spend past `budgetUsd` (spent + `maxCallUsd` > budget), then runs only the report, on a local template (no model) (the log says so), and exits. Omega also enforces `maxCallUsd` on every call: while the night is still under budget, a call it refuses is a failed attempt with the usual retries and give-up, and the night goes on to the next item.
 
 A night ends only on the hours cap, the budget, a stop signal, or when no work is left; `maxFiles` is just an upper bound. A failing `git fetch` is retried with backoff for about 30 minutes, never past the hours cap.
 
@@ -39,7 +39,7 @@ cd night-shift-crew && npm ci
 cp .env.example .env && chmod 600 .env                     # fill in the keys (../.env also works)
 ```
 
-Settings (target repo, hours, max files, budget, per-call margin `maxCallUsd`, model, Sonar rule allowlist, sabotage mutants) are in [nightshift.yml](nightshift.yml).
+Settings (target repo, hours, max files, budget, per-call margin `maxCallUsd`, model, Sonar rule allowlist, sabotage mutants, and Tirion's provider, model and the time its approval ends) are in [nightshift.yml](nightshift.yml).
 
 ## Run it
 ```bash

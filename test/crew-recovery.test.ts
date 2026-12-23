@@ -181,7 +181,7 @@ describe("durable work item stages", () => {
     const target = await initTarget(root);
     await writeFile(join(root, "nightshift.yml"), [
       `targetRepoPath: ${target}`, "targetRepoSlug: lakshyaa-cmd/chrono", "baseBranch: master",
-      "hours: 1", "maxFiles: 1", "budgetUsd: 5", "maxCallUsd: 0.01", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "",
+      "hours: 1", "maxFiles: 1", "budgetUsd: 5", "maxCallUsd: 0.01", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "tirionProvider: claude_code", "tirionModel: claude-sonnet-5-6", 'tirionUntil: "2026-12-24T00:00:00+05:30"', "",
     ].join("\n"));
     const first = spawnCrew(root, 0, 0, { item: "item-1", stage: "test", times: 1 }, [2_000, 300_000]);
     const store = new FileDurableRunStore(join(root, "runs/state/runs.json"));
@@ -212,7 +212,7 @@ describe("durable work item stages", () => {
     const target = await initTarget(root);
     await writeFile(join(root, "nightshift.yml"), [
       `targetRepoPath: ${join(root, "target")}`, "targetRepoSlug: lakshyaa-cmd/chrono", "baseBranch: master",
-      "hours: 1", "maxFiles: 1", "budgetUsd: 5", "maxCallUsd: 0.01", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "",
+      "hours: 1", "maxFiles: 1", "budgetUsd: 5", "maxCallUsd: 0.01", "model: scripted", "ruleAllowlist: []", "sabotageMutants: 3", "tirionProvider: claude_code", "tirionModel: claude-sonnet-5-6", 'tirionUntil: "2026-12-24T00:00:00+05:30"', "",
     ].join("\n"));
     const first = spawnCrew(root, 1_500);
     await waitForInterruptedStage(root, first);
