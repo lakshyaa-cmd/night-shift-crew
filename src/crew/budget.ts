@@ -90,9 +90,13 @@ export function guardModelProvider(
     }));
     return createRunCappedModelProvider(night, createSpendBudgetLedger({ policy: { maxRunUsd: cfg.maxCallUsd, mode: "block" } }));
   };
-  const refusal = (error: unknown): unknown => {
+  const refusal = async (error: unknown): Promise<unknown> => {
     if (!(error instanceof OmegaSpendBudgetExceededError)) return error;
-    if (error.dimension === "usd" || error.dimension === "tokens") return new Error(`stopped: budget (${error.message})`);
+    if (error.dimension === "usd" || error.dimension === "tokens") {
+      // Under budget only the per-call cap can have refused: that fails this attempt, not the night.
+      const spentOut = overBudget(await nightSpentUsd(stateDir, onTorn, cfg.maxCallUsd), cfg);
+      return new Error(spentOut ? `stopped: budget (${error.message})` : `call refused by the per-call cap (${error.message})`);
+    }
     const configError = new ConfigLoadError(error.message);
     meter?.onConfigError?.(configError);
     return configError;
@@ -116,11 +120,11 @@ export function guardModelProvider(
     countTokens: provider.countTokens?.bind(provider),
     generate: async (request: ModelRequest) => {
       try { return await (await forCall()).generate(request); }
-      catch (error) { throw refusal(error); }
+      catch (error) { throw await refusal(error); }
     },
     stream: provider.stream && async function* (request: ModelRequest): AsyncIterable<ModelStreamEvent> {
       try { yield* (await forCall()).stream!(request); }
-      catch (error) { throw refusal(error); }
+      catch (error) { throw await refusal(error); }
     },
   };
 }

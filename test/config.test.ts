@@ -21,9 +21,15 @@ const validConfig = {
 };
 
 describe("config validation", () => {
-  it("accepts valid configuration and loads the sample YAML", () => {
+  it("accepts valid configuration and loads the sample YAML", async () => {
     expect(validateConfig(validConfig)).toEqual(validConfig);
-    expect(loadConfig()).toEqual(validConfig);
+    const root = await mkdtemp(join(tmpdir(), "night-shift-config-"));
+    tempDirs.push(root);
+    await writeFile(join(root, "sample.yml"), [
+      "targetRepoPath: ../chrono", "targetRepoSlug: lakshyaa-cmd/chrono", "baseBranch: master", "hours: 9", "maxFiles: 40",
+      "budgetUsd: 5", "maxCallUsd: 0.5", "model: scripted", "ruleAllowlist:", "  - typescript:S7773", "sabotageMutants: 3", "",
+    ].join("\n"));
+    expect(loadConfig(join(root, "sample.yml"))).toEqual(validConfig);
   });
 
   it.each([

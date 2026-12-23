@@ -9,7 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { agent, createOmega, tool } from "@future-agi/omega-sdk";
 import { DurableRunController, FileDurableRunStore, OmegaSpendBudgetExceededError, type DurableRunRecord, type ModelProvider, type ModelRequest } from "@future-agi/omega-core";
 import { functionModel } from "@future-agi/omega-core/testing";
-import { CrewAlreadyRunningError, nextAttempt, pauseFitsHours, runCrew, sameFailurePause } from "../src/crew/stages.js";
+import { CrewAlreadyRunningError, nextAttempt, pauseFitsHours, runCrew as runRealCrew, sameFailurePause, type CrewOptions } from "../src/crew/stages.js";
+import { stubStageWork } from "./stage-work.js";
 import { nightSpentUsd } from "../src/crew/budget.js";
 import { buildReceipt, dryRun, formatReceipt } from "../src/crew/receipt.js";
 import { defaultGitDependencies } from "../src/crew/git.js";
@@ -23,6 +24,9 @@ vi.mock("@future-agi/omega-core", async (importOriginal) => {
 });
 
 const execFile = promisify(execFileCallback);
+
+// Every stage does stub work unless a test says otherwise.
+const runCrew = (options: CrewOptions) => runRealCrew({ stageWork: stubStageWork, ...options });
 
 const tempDirs: string[] = [];
 const children: ReturnType<typeof spawn>[] = [];
@@ -77,7 +81,7 @@ async function testConfig(root: string) {
 function spawnCrew(root: string, delayMs: number, stageCostUsd = 0, failStage?: { item: string; stage: string; times?: number }, retryDelaysMs: [number, number] = [60_000, 300_000]) {
   const configPath = join(root, "nightshift.yml");
   const runsDir = join(root, "runs");
-  const code = `import { runCrew } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/crew/stages.ts")).href)}; import { loadConfig } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/config.ts")).href)}; await runCrew({ config: loadConfig(${JSON.stringify(configPath)}), runsDir: ${JSON.stringify(runsDir)}, stateDir: ${JSON.stringify(join(runsDir, "state"))}, delayMs: ${delayMs}, stageCostUsd: ${stageCostUsd}, failStage: ${JSON.stringify(failStage)}, retryDelaysMs: ${JSON.stringify(retryDelaysMs)}, gitDependencies: { exec: async (cmd, args, cwd) => { if (cmd === "lsof") throw Object.assign(new Error("none"), { code: 1, stdout: "" }); return (await import("node:child_process")).execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim(); }, sleep: async () => {} } });`;
+  const code = `import { stubStageWork } from ${JSON.stringify(pathToFileURL(join(repoRoot, "test/stage-work.ts")).href)}; import { runCrew } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/crew/stages.ts")).href)}; import { loadConfig } from ${JSON.stringify(pathToFileURL(join(repoRoot, "src/config.ts")).href)}; await runCrew({ stageWork: stubStageWork, config: loadConfig(${JSON.stringify(configPath)}), runsDir: ${JSON.stringify(runsDir)}, stateDir: ${JSON.stringify(join(runsDir, "state"))}, delayMs: ${delayMs}, stageCostUsd: ${stageCostUsd}, failStage: ${JSON.stringify(failStage)}, retryDelaysMs: ${JSON.stringify(retryDelaysMs)}, gitDependencies: { exec: async (cmd, args, cwd) => { if (cmd === "lsof") throw Object.assign(new Error("none"), { code: 1, stdout: "" }); return (await import("node:child_process")).execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim(); }, sleep: async () => {} } });`;
   const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", code], {
     cwd: root,
     env: { ...process.env, OMEGA_HOME: join(root, "omega") },
@@ -338,7 +342,8 @@ describe("durable work item stages", () => {
       expect(handoff.previous).toHaveLength(index);
     }
     const timeline = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
-    expect(timeline.trim().split("\n")).toHaveLength(9);
+    expect(timeline.trim().split("\n")).toHaveLength(10);
+    expect(timeline).toContain(" | crew | files | - | - | - | - | - | stopped: maxFiles reached");
   });
 
   it("keeps and warns once about untracked files outside src/test", async () => {
@@ -673,7 +678,7 @@ describe("durable work item stages", () => {
     await runCrew(options);
     const after = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
     expect(after).toContain(before);
-    expect(after.trim().split("\n")).toHaveLength(before.trim().split("\n").length + 3);
+    expect(after.trim().split("\n")).toHaveLength(before.trim().split("\n").length + 4);
     expect(after).toContain(" | crew | resume |");
   });
 
@@ -814,10 +819,10 @@ describe("durable work item stages", () => {
   }, 45_000);
 
   it.each([
-    { demo: false, model: "google:gemini-2.5-flash", minutes: 31, commits: 1 },
+    { demo: false, model: "google:gemini-2.5-flash", minutes: 31, commits: 2 },
     { demo: true, model: "google:gemini-2.5-flash", minutes: 31, commits: 0 },
     { demo: false, model: "scripted", minutes: 31, commits: 0 },
-    { demo: false, model: "google:gemini-2.5-flash", minutes: 29, commits: 0 },
+    { demo: false, model: "google:gemini-2.5-flash", minutes: 29, commits: 1 },
   ])("publishes the run log after 30 minutes, and a push failure does not stop the crew (demo: $demo, $model, $minutes min)", async ({ demo, model, minutes, commits }) => {
     const root = await tempDir();
     vi.stubEnv("GEMINI_API_KEY", "dummy-key");
@@ -831,6 +836,7 @@ describe("durable work item stages", () => {
         if (cwd !== root) return defaultGitDependencies.exec(command, args, cwd);
         calls.push(args[0]!);
         if (args[0] === "push") throw new Error("push rejected");
+        if (args[0] === "log") return "runs/2026-12-20/timeline.log";
         return args[0] === "branch" ? "main" : "M runs";
       },
     };
@@ -853,7 +859,7 @@ describe("durable work item stages", () => {
     expect(JSON.parse(records[0]!.input.input as string)).toMatchObject({ stopped: "budget" });
   });
 
-  it("cancels interrupted work at startup and runs only a local no-cost report after an old kill", async () => {
+  it("cancels interrupted work at startup and runs only a local template report after an old kill", async () => {
     const root = await tempDir();
     const target = await initTarget(root);
     const stateDir = join(root, "runs/state");
@@ -898,29 +904,50 @@ describe("durable work item stages", () => {
     const records = await store.list();
     const original = records.find((record) => record.id === pending.id);
     expect(original?.status).toBe("cancelled");
-    expect(original?.checkpoints.at(-1)?.reason).toBe("stopped: budget (report moved to the local no-cost model)");
+    expect(original?.checkpoints.at(-1)?.reason).toBe("stopped: budget (report moved to the local template (no model))");
     const reports = records.filter((record) => record.id !== pending.id && record.metadata?.stage === "report");
     expect(reports).toHaveLength(1);
     expect(reports[0]).toMatchObject({ status: "succeeded", agent: { id: "night-shift-report-local", model: "local-report" }, metadata: { attempt: 2, reportModel: "local-report" } });
-    expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toContain(`handoff item-1: report complete; report written by the local no-cost model (budget stop), not ${modelId}; cost $0.00, total $0.60`);
+    expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toContain(`handoff item-1: report complete; report written by the local template (no model) (budget stop), not ${modelId}; cost $0.00, total $0.60`);
   });
 
-  it("treats Omega's refusal as a budget stop: no retry, and the report runs locally", async () => {
+  it("treats a per-call cap refusal under budget as a failed attempt and moves to the next item", async () => {
     const root = await tempDir();
     const modelId = "google:gemini-2.5-flash";
     // The per-call cap is far below one request's input cost, so Omega refuses before anything is sent.
-    const options = { config: { ...baseConfig, targetRepoPath: await initTarget(root), model: modelId, maxFiles: 2, budgetUsd: 1, maxCallUsd: 1e-9 }, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, retryDelaysMs: [0, 0] as [number, number], now: () => new Date("2026-12-20T12:00:00.000Z") };
+    const options = { config: { ...baseConfig, targetRepoPath: await initTarget(root), model: modelId, maxFiles: 2, budgetUsd: 1, maxCallUsd: 1e-9 }, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, pauseMs: 0, retryDelaysMs: [0, 0] as [number, number], now: () => new Date("2026-12-20T12:00:00.000Z") };
     await runCrew(options);
     const store = new FileDurableRunStore(join(options.stateDir, "runs.json"));
     const records = await store.list();
-    expect(records.map((record) => [record.metadata?.stage, record.status])).toEqual([["scout", "failed"], ["report", "succeeded"]]);
-    expect(records[0]?.error).toMatch(/^stopped: budget \(/);
-    expect(records[1]?.agent.model).toBe("local-report");
+    expect(records.filter((record) => record.metadata?.item === "item-1").map((record) => [record.metadata?.stage, record.metadata?.attempt, record.status])).toEqual([1, 2, 3].map((attempt) => ["scout", attempt, "failed"]));
+    expect(records.some((record) => record.metadata?.item === "item-2")).toBe(true);
+    expect(records.every((record) => record.metadata?.stage === "scout" && record.error?.startsWith("call refused by the per-call cap ("))).toBe(true);
     const log = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
-    expect(log).toContain(`report written by the local no-cost model (budget stop), not ${modelId}`);
-    expect(log).not.toMatch(/attempt \d\/3 of|gave up|pausing/);
+    expect(log).toContain("gave up item-1 at scout after 3/3 attempts: call refused by the per-call cap (");
+    expect(log).not.toContain("stopped: budget");
     await runCrew(options);
     expect(await store.list()).toEqual(records);
+  });
+
+  it("gives up a report refused by the per-call cap without running it locally, and never sleeps delayMs on a paid model", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "dummy-key");
+    paidStub.provider = {
+      id: "google:gemini-2.5-flash", supports: ["text"], honorsMaxOutputTokens: true, billing: "paid", hardBudget: { estimateInputTokens: () => 1000 },
+      generate: async (request: ModelRequest) => {
+        const name = request.tools[0]!.name;
+        if (name === "report_work") throw new OmegaSpendBudgetExceededError({ status: "block", dimension: "usd", reason: "refused here" });
+        const usage = { inputTokens: 100, outputTokens: 10, totalTokens: 110 };
+        const result = [...request.messages].reverse().find((message) => message.role === "tool");
+        if (result) return { content: String(result.content), usage };
+        return { content: "", usage, toolCalls: [{ id: `call-${name}`, name, arguments: { handoff: request.messages.at(-1)!.content as string } }] };
+      },
+    } as ModelProvider;
+    const options = await paidOptions();
+    await runCrew({ ...options, config: { ...options.config, maxFiles: 1 }, delayMs: 3_600_000 });
+    const records = await new FileDurableRunStore(join(options.stateDir, "runs.json")).list();
+    const reports = records.filter((record) => record.metadata?.stage === "report");
+    expect(reports.map((record) => [record.metadata?.attempt, record.status, record.agent.model, record.error])).toEqual([1, 2, 3].map((attempt) => [attempt, "failed", "google:gemini-2.5-flash", "call refused by the per-call cap (refused here)"]));
+    expect(await readFile(join(options.runsDir, "2026-12-20/timeline.log"), "utf8")).toContain("gave up item-1 at report after 3/3 attempts: call refused by the per-call cap (refused here)");
   });
 
   it("resubmits a budget-stopped report locally even when spend is under budget", async () => {
@@ -977,15 +1004,16 @@ describe("durable work item stages", () => {
     await expect(readFile(join(options.stateDir, "crew.lock"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("says why in the budget line when Omega refuses under budget", async () => {
+  it("logs no budget line when Omega refuses under budget", async () => {
     refusingProvider("usd");
-    const options = await paidOptions();
+    const options = { ...await paidOptions(), pauseMs: 0 };
     const budgetLines = async () => (await readFile(join(options.runsDir, "2026-12-20/timeline.log"), "utf8")).split("\n").filter((line) => line.includes(" | crew | budget |")).map((line) => line.split(" | ").at(-1));
-    const line = "stopped: budget ($0.00 of $5.00): refused here";
     await runCrew(options);
-    expect(await budgetLines()).toEqual([line]);
+    expect(await budgetLines()).toEqual([]);
+    const [first] = await new FileDurableRunStore(join(options.stateDir, "runs.json")).list();
+    expect(first?.error).toBe("call refused by the per-call cap (refused here)");
     await runCrew(options);
-    expect(await budgetLines()).toEqual([line, line]);
+    expect(await budgetLines()).toEqual([]);
   });
 
   it("writes one spend line for each paid request across all seven stages", async () => {
@@ -1027,7 +1055,7 @@ describe("durable work item stages", () => {
     const reports = (await store.list()).filter((record) => record.metadata?.stage === "report");
     expect(reports.map((record) => [record.metadata?.attempt, record.status, record.agent.model])).toEqual([[3, "failed", "scripted"], [4, "succeeded", "local-report"]]);
     const log = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
-    expect(log).toContain("handoff item-1: report complete; report written by the local no-cost model (budget stop), not scripted; cost $0.00, total $0.00");
+    expect(log).toContain("handoff item-1: report complete; report written by the local template (no model) (budget stop), not scripted; cost $0.00, total $0.00");
     expect(log).not.toMatch(/attempt [4-9]\/3/);
   });
 
@@ -1117,6 +1145,106 @@ describe("durable work item stages", () => {
     expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).not.toContain("stopped: budget");
   });
 
+  it("reports unbuilt stages as not built, ends the night after one item, and repeats nothing", async () => {
+    const root = await tempDir();
+    const config = { ...await testConfig(root), maxFiles: 3 };
+    const options = { config, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z") };
+    await runRealCrew(options);
+    const store = new FileDurableRunStore(join(options.stateDir, "runs.json"));
+    const records = await store.list();
+    expect(records).toHaveLength(7);
+    expect(records.every((record) => record.status === "succeeded")).toBe(true);
+    expect(records.map((record): unknown => record.output?.toolResults?.[0]?.content)).toEqual(Array(7).fill({ status: "not built" }));
+    const log = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
+    for (const stage of ["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"]) {
+      expect(log).toContain(` | ${stage} | ${stage} | - | - | - | - | - | ${stage}: not built`);
+    }
+    expect(log).toContain("no more files: scout not built");
+    expect(log).not.toMatch(/complete|handoff|placeholder\.ts|pending\.ts|maxFiles/);
+    const receipt = formatReceipt(buildReceipt(records));
+    expect(receipt).toContain("resume receipt: done-skipped 0, not built 7, items with finished work 0, resumed 0");
+    expect(receipt).toContain("time saved 0s");
+    await runRealCrew(options);
+    expect(await store.list()).toEqual(records);
+  });
+
+  it("never calls the paid model for an unbuilt stage", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "dummy-key");
+    let calls = 0;
+    paidStub.provider = {
+      id: "google:gemini-2.5-flash", supports: ["text"], honorsMaxOutputTokens: true, billing: "paid", hardBudget: { estimateInputTokens: () => 1000 },
+      generate: async () => { calls += 1; return { content: "ok" }; },
+    } as ModelProvider;
+    const options = await paidOptions();
+    await runRealCrew(options);
+    expect(calls).toBe(0);
+    await expect(readFile(join(options.stateDir, "spend.jsonl"))).rejects.toMatchObject({ code: "ENOENT" });
+    const log = await readFile(join(options.runsDir, "2026-12-20/timeline.log"), "utf8");
+    for (const stage of ["scout", "test", "sabotage", "fix", "gate", "timeMachine", "report"]) {
+      expect(log).toContain(` | ${stage} | ${stage} | - | - | - | - | - | ${stage}: not built`);
+    }
+  });
+
+  it("ends the night when Scout has no more files, without the item's other stages", async () => {
+    const root = await tempDir();
+    let scouted = 0;
+    const scout = async () => (scouted++ ? { status: "no more files" as const } : { file: "a.ts", note: "picked" });
+    const config = { ...await testConfig(root), maxFiles: 5 };
+    const options = { config, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, stageWork: { ...stubStageWork, scout }, now: () => new Date("2026-12-20T12:00:00.000Z") };
+    await runCrew(options);
+    const store = new FileDurableRunStore(join(options.stateDir, "runs.json"));
+    const records = await store.list();
+    expect(records.filter((record) => record.metadata?.item === "item-2").map((record) => record.metadata?.stage)).toEqual(["scout"]);
+    expect(records).toHaveLength(8);
+    const log = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
+    expect(log.split("\n").filter((line) => line.includes("no more files"))).toHaveLength(1);
+    expect(formatReceipt(buildReceipt(records))).toContain("resumed 0, pending 0,");
+    await runCrew(options);
+    expect(await store.list()).toEqual(records);
+    expect(scouted).toBe(2);
+  });
+
+  it("stops at the hours cap instead of waiting past it for git fetch", async () => {
+    const root = await tempDir();
+    const waits: number[] = [];
+    const gitDependencies = {
+      ...defaultGitDependencies,
+      sleep: async (ms: number) => { waits.push(ms); },
+      exec: async (command: string, args: string[], cwd: string) => {
+        if (args[0] === "fetch") throw new Error("network down");
+        return defaultGitDependencies.exec(command, args, cwd);
+      },
+    };
+    // 36 seconds: the 10s and 30s waits fit, the 60s one does not.
+    await runCrew({ config: { ...await testConfig(root), hours: 0.01 }, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, gitDependencies, now: () => new Date("2026-12-20T12:00:00.000Z") });
+    expect(waits).toEqual([10_000, 30_000]);
+    const log = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
+    expect(log).toContain("git fetch failed: network down; retrying in 10s");
+    expect(log).toContain("stopped: hours cap reached before scout of item-1");
+    expect(log).not.toContain("maxFiles");
+  });
+
+  it("clears the crew repo's stale lock and publishes once more when a real run fails, keeping its error", async () => {
+    const root = await tempDir();
+    vi.stubEnv("GEMINI_API_KEY", "dummy-key");
+    await mkdir(join(root, ".git"));
+    await writeFile(join(root, ".git/index.lock"), "");
+    const calls: string[] = [];
+    const gitDependencies = {
+      ...defaultGitDependencies,
+      exec: async (command: string, args: string[]) => {
+        if (command === "lsof") throw Object.assign(new Error("none"), { code: 1 });
+        calls.push(args[0]!);
+        throw new Error("crew git broke");
+      },
+    };
+    await expect(runCrew({ config: { ...baseConfig, targetRepoPath: join(root, "missing"), model: "google:gemini-2.5-flash" }, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, gitDependencies, now: () => new Date("2026-12-20T12:00:00.000Z") })).rejects.toThrow("Target repository has no .git directory");
+    expect(calls).toEqual(["add"]);
+    await expect(readFile(join(root, ".git/index.lock"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(root, "runs/state/crew.lock"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toContain("run log not published: crew git broke");
+  });
+
   it("rejects a target without a .git directory", async () => {
     const root = await tempDir();
     await expect(runCrew({ config: { ...baseConfig, targetRepoPath: join(root, "missing") }, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0 })).rejects.toThrow(`Target repository has no .git directory: ${join(root, "missing")}`);
@@ -1133,6 +1261,6 @@ describe("durable work item stages", () => {
     await runCrew(options);
     expect(await readFile(join(config.targetRepoPath, "tracked.txt"), "utf8")).toBe("original\n");
     expect(await store.list()).toEqual(before);
-    expect((await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).trim().split("\n")).toHaveLength(11);
+    expect((await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).trim().split("\n")).toHaveLength(13);
   });
 });

@@ -118,6 +118,13 @@ describe("redact", () => {
     expect(redact("the ghp_ prefix")).toBe("the ghp_ prefix");
   });
 
+  it("masks URL userinfo, bearer values, webhook paths and Sonar tokens of any length", () => {
+    expect(redact("push https://user:pass@github.com/a/b failed")).toBe("push https://[redacted]@github.com/a/b failed");
+    expect(redact("Authorization: Bearer a.b+c/d= end")).toBe("Authorization: Bearer [redacted] end");
+    expect(redact("post https://discord.com/api/webhooks/123/ab-c end")).toBe("post https://discord.com/api/webhooks/[redacted] end");
+    expect(redact("squ_a sqp_1")).toBe("[redacted] [redacted]");
+  });
+
   it("wraps console.error, including error objects", () => {
     vi.stubEnv("SONAR_TOKEN", "sonar-value-12345");
     const written: string[] = [];
@@ -141,6 +148,16 @@ describe("childEnv", () => {
 
   it("keeps TIRION_* for tirion only", () => {
     expect({ ...childEnv("/usr/local/bin/tirion", source) }).toEqual({ PATH: "/bin", TIRION_VORTEX_TOKEN: "v", TIRION_HOME: "/t" });
+  });
+
+  it("gives GitHub tokens only to gh and git push, and webhooks to no child", () => {
+    const tokens = { PATH: "/bin", GH_TOKEN: "a", GITHUB_TOKEN: "b", DISCORD_WEBHOOK_URL: "c" };
+    const kept = { PATH: "/bin", GH_TOKEN: "a", GITHUB_TOKEN: "b" };
+    expect({ ...childEnv("gh", tokens, ["pr", "list"]) }).toEqual(kept);
+    expect({ ...childEnv("git", tokens, ["push", "origin", "main"]) }).toEqual(kept);
+    for (const [command, args] of [["git", ["fetch"]], ["npx", ["push"]], ["tirion", []]] as const) {
+      expect({ ...childEnv(command, tokens, args) }).toEqual({ PATH: "/bin" });
+    }
   });
 
   it("is what the crew's child processes get", async () => {
@@ -189,5 +206,22 @@ describe("publishRunLog", () => {
     await publishRunLog(runDir, now, defaultGitDependencies.exec);
     expect(await git("log", "-1", "--format=%s")).toContain("run log ");
     expect(await readFile(join(runDir, "timeline.log"), "utf8")).not.toContain("not published");
+    expect(await readFile(join(runDir, "timeline.log"), "utf8")).toContain("run log committed on work, not pushed");
+  });
+
+  it("pushes run logs, but not while a code commit is unpushed", async () => {
+    const { runDir, git } = await crewRepo("main");
+    const origin = await makeRunsDir();
+    await execFile("git", ["init", "--bare", "-b", "main", origin]);
+    await git("remote", "add", "origin", origin);
+    await git("push", "origin", "main");
+    await publishRunLog(runDir, now, defaultGitDependencies.exec);
+    const pushed = await git("rev-parse", "HEAD");
+    expect(await git("rev-parse", "origin/main")).toBe(pushed);
+    await git("commit", "-m", "code"); // other.txt is already staged
+    await appendTimelineEvent(runDir, { agent: "crew" });
+    await publishRunLog(runDir, now, defaultGitDependencies.exec);
+    expect(await git("rev-parse", "origin/main")).toBe(pushed);
+    expect(await readFile(join(runDir, "timeline.log"), "utf8")).toContain("run log not pushed: unpushed code commits");
   });
 });

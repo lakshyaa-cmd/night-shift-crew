@@ -11,11 +11,30 @@ export interface GitDependencies {
   sleep: (ms: number) => Promise<void>;
   prepared?: (branch: string, sha: string) => Promise<void>;
   untrackedOutside?: (paths: string[]) => Promise<void>;
+  /** Called before each wait to fetch again; throwing gives up at once. */
+  fetchRetry?: (waitMs: number, error: unknown) => Promise<void>;
+}
+
+// About 30 minutes in total: enough to ride out a network drop.
+const FETCH_RETRY_MS = [10_000, 30_000, 60_000, 120_000, 300_000, 300_000, 300_000, 300_000, 300_000];
+
+async function fetchBase(target: string, baseBranch: string, deps: GitDependencies): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await git(target, ["fetch", "origin", baseBranch], deps);
+      return;
+    } catch (error) {
+      const waitMs = FETCH_RETRY_MS[attempt];
+      if (waitMs === undefined) throw error;
+      await deps.fetchRetry?.(waitMs, error);
+      await deps.sleep(waitMs);
+    }
+  }
 }
 
 export const defaultGitDependencies: GitDependencies = {
   // A push that would prompt or hang must fail instead of stalling the night.
-  exec: async (command, args, cwd) => (await execFileAsync(command, args, { cwd, env: { ...childEnv(command), GIT_TERMINAL_PROMPT: "0" }, timeout: args[0] === "push" ? 120_000 : 0 })).stdout.trim(),
+  exec: async (command, args, cwd) => (await execFileAsync(command, args, { cwd, env: { ...childEnv(command, process.env, args), GIT_TERMINAL_PROMPT: "0" }, timeout: args[0] === "push" ? 120_000 : 0 })).stdout.trim(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
@@ -43,7 +62,7 @@ export async function prepareItem(
   if (!new RegExp(`^(?:https://|ssh://git@|git@)?github\\.com[:/]${escaped}(?:\\.git)?$`).test(origin)) {
     throw new Error(`Refusing target origin ${origin}; expected GitHub ${cfg.targetRepoSlug}`);
   }
-  if (options.fetch) await git(target, ["fetch", "origin", cfg.baseBranch], deps);
+  if (options.fetch) await fetchBase(target, cfg.baseBranch, deps);
   const sha = startSha ?? `origin/${cfg.baseBranch}`;
   await git(target, ["checkout", "-f", "-B", branch, sha], deps);
   await git(target, ["clean", "-fd", "--", "src", "test"], deps);

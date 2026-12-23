@@ -123,6 +123,29 @@ describe("target git safety", () => {
     await expect(readFile(join(target, "test", "new.test.ts"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("retries only the fetch, with backoff for about 30 minutes, then throws", async () => {
+    const target = await repository();
+    const waits: number[] = [];
+    let failures = 2;
+    const deps = dependencies({
+      sleep: async (ms) => { waits.push(ms); },
+      exec: async (command, args, cwd) => {
+        if (args[0] === "fetch" && failures-- > 0) throw new Error("network down");
+        return defaultGitDependencies.exec(command, args, cwd);
+      },
+    });
+    await prepareItem(target, cfg, "night-shift/20261220-1200-8", undefined, { fetch: true }, deps);
+    expect(waits).toEqual([10_000, 30_000]);
+    waits.length = 0;
+    failures = Number.POSITIVE_INFINITY;
+    await expect(prepareItem(target, cfg, "night-shift/20261220-1200-8", undefined, { fetch: true }, deps)).rejects.toThrow("network down");
+    expect(waits).toEqual([10_000, 30_000, 60_000, 120_000, 300_000, 300_000, 300_000, 300_000, 300_000]);
+    waits.length = 0;
+    await execFile("git", ["-C", target, "remote", "set-url", "origin", "https://github.com/wanasit/chrono.git"]);
+    await expect(prepareItem(target, cfg, "night-shift/20261220-1200-8", undefined, { fetch: true }, deps)).rejects.toThrow("Refusing target origin");
+    expect(waits).toEqual([]);
+  });
+
   it("refuses a wrong origin and unsafe force pushes", async () => {
     const target = await repository();
     await execFile("git", ["-C", target, "remote", "set-url", "origin", "https://github.com/wanasit/chrono.git"]);

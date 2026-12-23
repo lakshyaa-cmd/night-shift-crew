@@ -91,10 +91,18 @@ describe("night spend ledger", () => {
     expect(settlements).toHaveLength(2);
     expect(settlements[1]!.spend.usd).toBeGreaterThan(0.5);
   });
-  it("turns Omega's usd refusal into a budget stop without calling the provider", async () => {
+  it("turns a refusal into a budget stop once the night is over budget", async () => {
+    const dir = await stateDir();
+    const guarded = guardModelProvider(paid(async () => {
+      await appendSpend(dir, entry(0.9));
+      throw new OmegaSpendBudgetExceededError({ status: "block", dimension: "usd", reason: "refused here" });
+    }), dir, { budgetUsd: 1, maxCallUsd: 0.5 });
+    await expect(guarded.generate(paidRequest)).rejects.toThrow("stopped: budget (refused here)");
+  });
+  it("reports Omega's usd refusal under budget as the per-call cap, without calling the provider", async () => {
     let calls = 0;
     const guarded = guardModelProvider(paid(async () => { calls += 1; return ok(); }), await stateDir(), { budgetUsd: 1, maxCallUsd: 0.0001 }, undefined, { onSettle: async () => {} });
-    await expect(guarded.generate(paidRequest)).rejects.toThrow(/^stopped: budget \(.*USD budget/);
+    await expect(guarded.generate(paidRequest)).rejects.toThrow(/^call refused by the per-call cap \(.*USD budget/);
     expect(calls).toBe(0);
   });
   it.each([["usd", true], ["tokens", true], ["capability", false]] as const)("classifies a %s refusal from generate and stream", async (dimension, isBudget) => {
@@ -103,7 +111,7 @@ describe("night spend ledger", () => {
     const drain = async () => { for await (const event of guarded.stream!(paidRequest)) void event; };
     for (const call of [() => guarded.generate(paidRequest), drain]) {
       const error = await call().then(() => undefined, (caught: unknown) => caught as Error);
-      expect(error?.message).toBe(isBudget ? "stopped: budget (refused here)" : "refused here");
+      expect(error?.message).toBe(isBudget ? "call refused by the per-call cap (refused here)" : "refused here");
       expect(exitCodeFor(error)).toBe(isBudget ? 1 : 2);
     }
   });
