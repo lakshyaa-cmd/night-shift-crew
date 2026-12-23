@@ -9,3 +9,7 @@ model: scripted
 ruleAllowlist:
   - typescript:S7773
 sabotageMutants: 3
+# Tirion's provider, approved only until tirionUntil.
+tirionProvider: claude_code
+tirionModel: claude-sonnet-5-6
+tirionUntil: "2026-12-24T00:00:00+05:30"
