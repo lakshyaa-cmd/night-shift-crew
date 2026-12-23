@@ -22,7 +22,8 @@ while (fs.existsSync(path.join(dir, "call-" + n + ".json"))) n += 1;
 const plan = JSON.parse(fs.readFileSync(path.join(dir, "plan.json"), "utf8"));
 const step = plan[Math.min(n, plan.length - 1)];
 const args = process.argv.slice(2);
-const prompt = fs.readFileSync(args[args.indexOf("--prompt") + 1].slice(1), "utf8");
+const first = args[args.indexOf("--prompt") + 1];
+const prompt = first.startsWith("@") ? fs.readFileSync(first.slice(1), "utf8") : first;
 if (step.ignoreTerm) process.on("SIGTERM", () => {});
 fs.writeFileSync(path.join(dir, "call-" + n + ".json"), JSON.stringify({ args, env: process.env, prompt, cwd: process.cwd(), pid: process.pid }));
 if (step.session) process.stderr.write("tirion: session " + step.session + "\\n");
@@ -87,6 +88,16 @@ describe("runTirion", () => {
     expect(prompt).toBe("write tests");
     expect(env).toMatchObject({ TIRION_BUILD_PROVIDER_PROFILE: "claude_code", TIRION_BUILD_BASE_MODEL: "claude-sonnet-5-6" });
     expect(await t.spend()).toEqual([{ at: NOW.toISOString(), source: "tool", item: "item-1", stage: "test", usd: 0.3, coveredUsd: 0 }]);
+  });
+
+  it("passes several prompts as written, and keeps the later ones after an approval", async () => {
+    const refused = { session: "sess_a", exit: 1, answer: answer({ outcome: { status: "failed" }, error: "non-interactive prompt requested permission" }) };
+    const t = await setup([refused, ok()]);
+    await runTirion({ cwd: t.root, prompts: ["/review", "then this"], item: "item-1", stage: "test", durableRunId: "run-1" }, t.deps);
+    expect((await t.call(0)).args.slice(0, 4)).toEqual(["--prompt", "/review", "--prompt", "then this"]);
+    const { args } = await t.call(1);
+    expect(args.slice(0, 3)).toEqual(["--resume", "sess_a", "--prompt"]);
+    expect(args.slice(4, 6)).toEqual(["--prompt", "then this"]);
   });
 
   it("reads a given prompt file", async () => {

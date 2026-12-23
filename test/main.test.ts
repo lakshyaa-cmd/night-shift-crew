@@ -1,9 +1,10 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { execFile as execFileCallback } from "node:child_process";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { DurableRunController, DurableRunWorker, FileDurableRunStore } from "@future-agi/omega-core";
 import { ConfigLoadError, envFilePath, exitCodeFor, isDryRun, main } from "../src/main.js";
 import { CrewAlreadyRunningError, currentRunId, isCrewLockHolder, isLiveLockOwner } from "../src/crew/stages.js";
@@ -11,6 +12,15 @@ import { logCrash } from "../src/log/crash.js";
 
 const execFile = promisify(execFileCallback);
 const tempDirs: string[] = [];
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+// A timed-out test body keeps running after its hooks, so this file never goes back to the repo:
+// there, main([]) would act on the real nightshift.yml and runs/. Here it finds no config and stops.
+const neutralDir = await mkdtemp(join(tmpdir(), "night-shift-neutral-"));
+const leaveTestDir = () => process.chdir(neutralDir);
+afterAll(async () => {
+  process.chdir(tmpdir());
+  await rm(neutralDir, { recursive: true, force: true });
+});
 afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
@@ -108,8 +118,21 @@ describe("logCrash", () => {
 });
 
 describe("main", () => {
-  const originalCwd = process.cwd();
-  afterEach(() => process.chdir(originalCwd));
+  afterEach(leaveTestDir);
+
+  it("cannot act on the real repo once the cleanup hook has run", async () => {
+    const { cwd } = await createEnvTree();
+    process.chdir(cwd);
+    leaveTestDir();
+    // Checked before main([]), which must never run inside the repo.
+    expect(relative(repoRoot, process.cwd()).startsWith("..")).toBe(true);
+    const listing = async () => (await readdir(join(repoRoot, "runs"), { recursive: true })).sort();
+    const before = await listing();
+    const log = console.error;
+    console.error = () => {};
+    try { expect(await main([])).toBe(2); } finally { console.error = log; }
+    expect(await listing()).toEqual(before);
+  });
 
   it("runs handover-only without loading config and returns zero", async () => {
     const { cwd } = await createEnvTree();

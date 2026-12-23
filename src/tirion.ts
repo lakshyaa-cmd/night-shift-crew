@@ -31,7 +31,12 @@ export type TirionRequest = {
   timeoutSec?: number;
   resume?: string;
   mode?: string;
-} & ({ prompt: string; promptFile?: never } | { promptFile: string; prompt?: never });
+} & (
+  | { prompt: string; promptFile?: never; prompts?: never }
+  | { promptFile: string; prompt?: never; prompts?: never }
+  /** Run in order in one session, each passed as written (so a slash command stays one); the answer is the last one's. */
+  | { prompts: string[]; prompt?: never; promptFile?: never }
+);
 
 /** The part of `process` that keeps a child from outliving the crew. */
 export interface SignalHost {
@@ -269,7 +274,7 @@ function startChild(deps: TirionDependencies, args: string[], cwd: string, timer
     child.on("exit", () => { timers.push(setTimeout(() => { child.stdout!.destroy(); child.stderr!.destroy(); }, graceMs)); });
     child.on("close", (code, signal) => {
       cleanup();
-      if (failure) reject(failure);
+      if (failure) reject(failure instanceof Error ? failure : new Error(String(failure)));
       else resolveDone({ code, signal, stdout, ...seen(), timedOut });
     });
   });
@@ -302,8 +307,8 @@ async function hoursEndMs(deps: TirionDependencies): Promise<number> {
   return Number.isFinite(started) ? started + deps.config.hours * 3_600_000 : Number.POSITIVE_INFINITY;
 }
 
-async function writePrompt(request: TirionRequest, stateDir: string): Promise<string> {
-  if (request.prompt === undefined) return resolve(request.promptFile);
+async function writePrompt(request: { item: string; stage: string; prompt?: string; promptFile?: string }, stateDir: string): Promise<string> {
+  if (request.prompt === undefined) return resolve(request.promptFile!);
   const dir = join(stateDir, "prompts");
   await mkdir(dir, { recursive: true });
   const path = resolve(dir, `${request.item}-${request.stage}-${randomUUID()}.md`);
@@ -320,7 +325,7 @@ interface CallResult {
 }
 
 /** One tirion process: budget and deadline checks, the run itself, and its spend line. */
-async function callTirion(request: TirionRequest, deps: TirionDependencies, promptFile: string, resume: string | undefined, sleep: (ms: number) => Promise<void>, now: () => Date): Promise<CallResult> {
+async function callTirion(request: TirionRequest, deps: TirionDependencies, prompts: string[], resume: string | undefined, sleep: (ms: number) => Promise<void>, now: () => Date): Promise<CallResult> {
   await stopLeftover(deps, request.stage, sleep, now);
   await assertCallBudget(deps.stateDir, deps.config);
   deps.signal?.throwIfAborted();
@@ -331,7 +336,7 @@ async function callTirion(request: TirionRequest, deps: TirionDependencies, prom
   const cwd = resolve(request.cwd);
   const args = [
     ...(resume ? ["--resume", resume] : []),
-    "--prompt", `@${promptFile}`,
+    ...prompts.flatMap((prompt) => ["--prompt", prompt]),
     "--format", "result-json",
     "--access", "workspace",
     "--prompt-permission-mode", "fail-on-ask",
@@ -389,13 +394,13 @@ export async function runTirion(request: TirionRequest, deps: TirionDependencies
   const { item, stage } = request;
   const now = deps.now ?? (() => new Date());
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
-  let promptFile = await writePrompt(request, deps.stateDir);
+  let prompts = request.prompts ?? [`@${await writePrompt(request, deps.stateDir)}`];
   let resume = request.resume;
   let usd = 0;
   let waits = 0;
   let approvals = 0;
   for (;;) {
-    const call = await callTirion(request, deps, promptFile, resume, sleep, now);
+    const call = await callTirion(request, deps, prompts, resume, sleep, now);
     usd += call.usd;
     deps.signal?.throwIfAborted();
     const verdict = judge(call, deps.config.tirionProvider);
@@ -406,7 +411,8 @@ export async function runTirion(request: TirionRequest, deps: TirionDependencies
       if (approvals === MAX_APPROVAL_RESUMES) throw verdict.approval;
       approvals += 1;
       resume = call.sessionId;
-      promptFile = await writePrompt({ ...request, prompt: APPROVAL_PROMPT, promptFile: undefined }, deps.stateDir);
+      // The approval note stands in for the first prompt; the later ones still have to be asked.
+      prompts = [`@${await writePrompt({ item, stage, prompt: APPROVAL_PROMPT }, deps.stateDir)}`, ...prompts.slice(1)];
       await appendTimelineEvent(deps.runDir, { agent: stage, step: stage, tirionSession: call.sessionId, note: `${item}: tirion needed an approval; resuming the session (${approvals}/${MAX_APPROVAL_RESUMES})` }, now);
       continue;
     }
