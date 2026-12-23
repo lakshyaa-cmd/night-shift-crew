@@ -326,6 +326,87 @@ describe("durable work item stages", () => {
     expect(await readFile(join(target, "outside.txt"), "utf8")).toBe("leave me\n");
   });
 
+  it("ignores manual-kill recovery without a crash-handler receipt", async () => {
+    const root = await tempDir();
+    const stateDir = join(root, "runs/state");
+    const store = new FileDurableRunStore(join(stateDir, "runs.json"));
+    const target = await initTarget(root);
+    const sourceTool = tool({ name: "test_work", description: "test", inputSchema: { handoff: "string" }, execute: () => ({ tests: "done", note: "done" }) });
+    const sourceAgent = agent({ id: "night-shift-test", name: "Night Shift test", instructions: "test", model: "scripted", tools: [sourceTool] });
+    const controller = new DurableRunController({ runtime: createOmega({ agents: [sourceAgent], providers: [functionModel({ id: "scripted", respond: () => ({ content: "{}" }) })] }).runtime, store });
+    const record = await controller.submit(sourceAgent.spec, { input: JSON.stringify({ item: "item-1", file: "pending.ts", previous: [], attempt: 1 }) }, { metadata: { item: "item-1", stage: "test", attempt: 1, recoveries: 1 } });
+    await controller.claim(record.id);
+    await runCrew({ config: { ...baseConfig, targetRepoPath: target }, runsDir: join(root, "runs"), stateDir, delayMs: 0, retryDelaysMs: [0, 0], now: () => new Date("2026-12-20T12:00:00.000Z") });
+    expect((await store.list()).find((entry) => entry.id === record.id)).toMatchObject({ status: "succeeded", metadata: { recoveries: 1 } });
+  });
+
+  async function interruptedRun(metadata: Record<string, string | number>) {
+    const root = await tempDir();
+    const stateDir = join(root, "runs/state");
+    const store = new FileDurableRunStore(join(stateDir, "runs.json"));
+    const target = await initTarget(root);
+    const sourceTool = tool({ name: "test_work", description: "test", inputSchema: { handoff: "string" }, execute: () => ({ tests: "done", note: "done" }) });
+    const sourceAgent = agent({ id: "night-shift-test", name: "Night Shift test", instructions: "test", model: "scripted", tools: [sourceTool] });
+    const controller = new DurableRunController({ runtime: createOmega({ agents: [sourceAgent], providers: [functionModel({ id: "scripted", respond: () => ({ content: "{}" }) })] }).runtime, store });
+    const record = await controller.submit(sourceAgent.spec, { input: JSON.stringify({ item: "item-1", file: "pending.ts", previous: [], attempt: 1 }) }, { metadata: { item: "item-1", stage: "test", attempt: 1, ...metadata } });
+    await controller.claim(record.id);
+    const options = { config: { ...baseConfig, targetRepoPath: target }, runsDir: join(root, "runs"), stateDir, delayMs: 0, retryDelaysMs: [0, 0] as [number, number], now: () => new Date("2026-12-20T12:00:00.000Z") };
+    const stored = async () => (await store.list()).find((entry) => entry.id === record.id);
+    return { options, record, stored, crashPath: join(stateDir, "last-crash") };
+  }
+
+  it("keeps the crash receipt when the crew dies before the recovery count is stored", async () => {
+    const { options, record, stored, crashPath } = await interruptedRun({ recoveries: 1 });
+    await writeFile(crashPath, `${record.id}\ncrash-1`);
+    const gitDependencies = { ...defaultGitDependencies, prepared: async () => { throw new Error("killed"); } };
+    await expect(runCrew({ ...options, gitDependencies })).rejects.toThrow("killed");
+    expect(await readFile(crashPath, "utf8")).toBe(`${record.id}\ncrash-1`);
+    expect((await stored())?.metadata?.recoveries).toBe(1);
+    await runCrew(options);
+    expect(await stored()).toMatchObject({ status: "failed", error: "crashed the crew twice", metadata: { recoveries: 2 } });
+    await expect(readFile(crashPath)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("does not count a crash twice when the crew dies before removing the receipt", async () => {
+    const { options, record, stored, crashPath } = await interruptedRun({ recoveries: 1, lastCrashId: "crash-1" });
+    await writeFile(crashPath, `${record.id}\ncrash-1`);
+    await runCrew(options);
+    expect(await stored()).toMatchObject({ status: "succeeded", metadata: { recoveries: 1 } });
+    await expect(readFile(crashPath)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("removes a crash receipt that names no unfinished run", async () => {
+    const { options, stored, crashPath } = await interruptedRun({});
+    await writeFile(crashPath, "gone\ncrash-1");
+    await runCrew(options);
+    expect((await stored())?.metadata?.recoveries).toBeUndefined();
+    await expect(readFile(crashPath)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("names the first unfinished stage once when restarted after the hours cap", async () => {
+    const root = await tempDir();
+    const stateDir = join(root, "runs/state");
+    const config = await testConfig(root);
+    const options = { config, runsDir: join(root, "runs"), stateDir, delayMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z") };
+    await runCrew(options);
+    const late = { ...options, now: () => new Date("2026-12-20T14:00:00.000Z") };
+    const hoursLines = async () => (await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).split("\n").filter((line) => line.includes("hours cap"));
+    await runCrew(late);
+    expect(await hoursLines()).toEqual([]);
+
+    const store = new FileDurableRunStore(join(stateDir, "runs.json"));
+    const finished = await store.list();
+    const controller = new DurableRunController({ runtime: createOmega({ agents: [], providers: [] }).runtime, store });
+    for (const source of finished.slice(0, 2)) {
+      const copy = await controller.submit(source.agent, source.input, { metadata: { ...source.metadata, item: "item-2" } });
+      await store.update(copy.id, { status: "succeeded", output: source.output });
+    }
+    await runCrew({ ...late, config: { ...config, maxFiles: 3 } });
+    const lines = await hoursLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("stopped: hours cap reached before sabotage of item-2");
+  });
+
   it("marks a second interrupted recovery failed instead of crash-looping the same attempt", async () => {
     const root = await tempDir();
     const stateDir = join(root, "runs/state");
@@ -337,9 +418,12 @@ describe("durable work item stages", () => {
     const controller = new DurableRunController({ runtime: app.runtime, store });
     const record = await controller.submit(sourceAgent.spec, { input: JSON.stringify({ item: "item-1", file: "pending.ts", previous: [], attempt: 1 }) }, { metadata: { item: "item-1", stage: "test", attempt: 1, recoveries: 1 } });
     await controller.claim(record.id);
+    await writeFile(join(stateDir, "last-crash"), record.id);
     await runCrew({ config: { ...baseConfig, targetRepoPath: target }, runsDir: join(root, "runs"), stateDir, delayMs: 0, retryDelaysMs: [0, 0], now: () => new Date("2026-12-20T12:00:00.000Z") });
     const records = await store.list();
     expect(records.find((entry) => entry.id === record.id)).toMatchObject({ status: "failed", error: "crashed the crew twice", metadata: { recoveries: 2 } });
+    await expect(readFile(join(stateDir, "last-crash"), "utf8")).rejects.toThrow();
+    expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toContain(`failed ${record.id}: crashed the crew twice`);
     expect(records.find((entry) => entry.metadata?.stage === "test" && entry.metadata?.attempt === 2)?.status).toBe("succeeded");
   });
 
@@ -437,6 +521,19 @@ describe("durable work item stages", () => {
     expect(await store.list()).toHaveLength(1);
   });
 
+  it("logs the stage and item when the hours cap stops the stage loop", async () => {
+    const root = await tempDir();
+    const target = await initTarget(root);
+    const stateDir = join(root, "runs/state");
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(join(stateDir, "start-time"), "2026-12-20T12:00:00.000Z");
+    let calls = 0;
+    const now = () => new Date(Date.parse("2026-12-20T12:00:00.000Z") + (calls++ >= 7 ? 60 * 60 * 1000 : 0));
+    await runCrew({ config: { ...baseConfig, targetRepoPath: target, hours: 0.5 }, runsDir: join(root, "runs"), stateDir, delayMs: 0, now });
+    expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toContain("stopped: hours cap reached before test of item-1");
+    expect((await new FileDurableRunStore(join(stateDir, "runs.json")).list()).map((record) => record.metadata?.stage)).toEqual(["scout"]);
+  });
+
   it("recovers a stage left running and completes the item", async () => {
     const root = await tempDir();
     const stateDir = join(root, "runs/state");
@@ -486,6 +583,23 @@ describe("durable work item stages", () => {
     const records = await new FileDurableRunStore(join(stateDir, "runs.json")).list();
     expect(records.filter((record) => record.metadata?.item === "item-2" && record.metadata?.stage === "test").map((record) => [record.metadata?.series ?? 0, record.metadata?.attempt, record.status])).toEqual([[0, 1, "failed"], [0, 2, "failed"], [0, 3, "failed"], [1, 1, "succeeded"]]);
     expect(await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8")).toContain("pausing 15 min: same failure twice (injected stage failure)");
+  });
+
+  it("stops before the give-up pause when it would exceed the hours cap", async () => {
+    const root = await tempDir();
+    const runsDir = join(root, "runs");
+    await runCrew({
+      config: { ...baseConfig, targetRepoPath: await initTarget(root), maxFiles: 3, hours: 0.01 },
+      runsDir, stateDir: join(runsDir, "state"), delayMs: 0, retryDelaysMs: [0, 0], pauseMs: 900_000,
+      now: () => new Date("2026-12-20T12:00:00.000Z"), failStage: { item: "*", stage: "test", times: 3 },
+    });
+    const timeline = await readFile(join(runsDir, "2026-12-20/timeline.log"), "utf8");
+    expect(timeline).toContain("stopped: hours cap reached before same-failure pause");
+    expect(timeline).not.toContain("pausing 15 min");
+    expect(timeline.split("\n").filter((line) => line.includes("hours cap"))).toHaveLength(1);
+    const records = await new FileDurableRunStore(join(runsDir, "state/runs.json")).list();
+    expect(new Set(records.map((record) => record.metadata?.item))).toEqual(new Set(["item-1", "item-2"]));
+    expect(records.filter((record) => record.metadata?.item === "item-2" && record.metadata?.stage === "test")).toHaveLength(3);
   });
 
   it("does not pause or give up budget-stopped items", async () => {
@@ -598,6 +712,8 @@ describe("durable work item stages", () => {
     expect(records, JSON.stringify(records.map((record) => ({ stage: record.metadata?.stage, status: record.status, error: record.error, content: record.output?.content })))).toHaveLength(7);
     expect(records.every((record) => record.status === "succeeded")).toBe(true);
     expect(records.some((record) => record.status === "failed")).toBe(false);
+    expect(records.every((record) => record.metadata?.recoveries === undefined)).toBe(true);
+    await expect(readFile(join(root, "runs/state/last-crash"), "utf8")).rejects.toThrow();
     const started = new Date(await readFile(join(root, "runs/state/start-time"), "utf8"));
     const dateDir = [started.getFullYear(), String(started.getMonth() + 1).padStart(2, "0"), String(started.getDate()).padStart(2, "0")].join("-");
     const log = await readFile(join(root, "runs", dateDir, "timeline.log"), "utf8");

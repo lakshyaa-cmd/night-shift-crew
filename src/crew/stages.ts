@@ -1,16 +1,16 @@
 import { agent, createOmega, tool, type OmegaAgent } from "@future-agi/omega-sdk";
 import {
   createProviderFromModel, createSpendBudgetLedger, createSpendBudgetedModelProvider,
-  DurableRunController, DurableRunWorker, FileDurableRunStore, knownModelPrice, OmegaSpendBudgetExceededError,
+  DurableRunController, DurableRunWorker, FileDurableRunStore, OmegaSpendBudgetExceededError,
   type DurableRunRecord, type JsonObject, type ModelRequest,
 } from "@future-agi/omega-core";
 import { functionModel } from "@future-agi/omega-core/testing";
-import { link, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { dirname, join, resolve } from "node:path";
-import type { NightshiftConfig } from "../config.js";
+import { assertModelPriced, assertTargetRepo, type NightshiftConfig } from "../config.js";
 import { appendTimelineEvent, runDirFor } from "../log/timeline.js";
 import { buildReceipt, formatReceipt, resumedStageNames } from "./receipt.js";
 import { STAGES, type Stage } from "./stage-names.js";
@@ -21,6 +21,8 @@ import { defaultGitDependencies, nightItemId, prepareItem, removeStaleIndexLock,
 export { stageSucceeded } from "./stage-success.js";
 
 const execFileAsync = promisify(execFile);
+let activeRunId: string | undefined;
+export function currentRunId(): string | undefined { return activeRunId; }
 
 export interface Handoff { item: string; file: string; previous: { stage: Stage; output: unknown }[]; stopped?: "budget"; attempt?: number; series?: number }
 export interface ScoutResult { file: string; note: string }
@@ -49,6 +51,23 @@ function lastSucceededSha(records: readonly DurableRunRecord[]): string | undefi
     .map((record) => parseResult(record.output?.toolResults?.[0]?.content))
     .filter((result): result is { sha: string } => typeof result === "object" && result !== null && "sha" in result && typeof result.sha === "string")
     .at(-1)?.sha;
+}
+
+function isGivenUp(record: DurableRunRecord): boolean {
+  return record.metadata?.gaveUp === true && record.metadata?.pausedRetry !== true || ((record.status === "failed" || record.status === "succeeded" && !stageSucceeded(record)) && !record.error?.startsWith("stopped: budget") && Number(record.metadata?.series ?? 0) === 1 && Number(record.metadata?.attempt ?? 1) >= 3);
+}
+
+// The first item neither finished nor given up, and its first stage still to do. Over budget, no new item would start.
+function nextWork(records: readonly DurableRunRecord[], maxFiles: number, budgetSpent: boolean): { item: string; stage: Stage } | undefined {
+  for (let itemNo = 1; itemNo <= maxFiles; itemNo += 1) {
+    const item = `item-${itemNo}`;
+    const own = records.filter((record) => record.metadata?.item === item);
+    const done = new Set(own.filter((record) => stageSucceeded(record)).map((record) => record.metadata?.stage));
+    if (done.has("report") || own.some(isGivenUp)) continue;
+    if (!own.length && budgetSpent) return undefined;
+    return { item, stage: STAGES.find((stage) => !done.has(stage))! };
+  }
+  return undefined;
 }
 
 export function pauseFitsHours(elapsedMs: number, waitMs: number, maxTimeMs: number): boolean {
@@ -203,10 +222,24 @@ export function isCrewLockHolder(pid: number, expectedStartTime: string | undefi
   return details.command.includes("src/main.ts") && (expectedStartTime === undefined || details.startTime.trim() === expectedStartTime.trim());
 }
 
+export async function isLiveLockOwner(
+  expectedStartTime: string | undefined,
+  probe: () => void,
+  details: () => Promise<ProcessDetails>,
+): Promise<boolean> {
+  try { probe(); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+    if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+  }
+  try { return isCrewLockHolder(0, expectedStartTime, await details()); }
+  catch { return true; }
+}
+
 async function processDetails(pid: number): Promise<ProcessDetails> {
   const [{ stdout: command }, { stdout: startTime }] = await Promise.all([
-    execFileAsync("ps", ["-ww", "-p", String(pid), "-o", "command="]),
-    execFileAsync("ps", ["-ww", "-p", String(pid), "-o", "lstart="]),
+    execFileAsync("ps", ["-ww", "-p", String(pid), "-o", "command="], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" } }),
+    execFileAsync("ps", ["-ww", "-p", String(pid), "-o", "lstart="], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" } }),
   ]);
   return { command, startTime };
 }
@@ -214,19 +247,10 @@ async function processDetails(pid: number): Promise<ProcessDetails> {
 async function isCrewProcess(pid: number, expectedStartTime?: string): Promise<boolean> {
   if (pid === process.pid) {
     if (expectedStartTime === undefined) return false;
-    return (await processDetails(pid)).startTime.trim() === expectedStartTime.trim();
+    try { return (await processDetails(pid)).startTime.trim() === expectedStartTime.trim(); }
+    catch { return true; }
   }
-  try {
-    process.kill(pid, 0);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
-    if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
-  }
-  try {
-    return isCrewLockHolder(pid, expectedStartTime, await processDetails(pid));
-  } catch {
-    return false;
-  }
+  return isLiveLockOwner(expectedStartTime, () => process.kill(pid, 0), () => processDetails(pid));
 }
 
 async function cleanStaleLockTemps(stateDir: string): Promise<void> {
@@ -295,6 +319,7 @@ async function acquireCrewLock(stateDir: string, runDir: string, now: () => Date
 }
 
 export async function runCrew(options: CrewOptions): Promise<void> {
+  activeRunId = undefined;
   const runsDir = options.runsDir ?? "runs";
   const stateDir = options.stateDir ?? join(runsDir, "state");
   const now = options.now ?? (() => new Date());
@@ -310,8 +335,10 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   const lockPath = await acquireCrewLock(stateDir, runDir, now);
   try {
   const store = new FileDurableRunStore(join(stateDir, "runs.json"));
+  const crashPath = join(stateDir, "last-crash");
+  const [crashRunId, crashId] = (await readFile(crashPath, "utf8").catch(() => "")).split("\n");
   const startupOverBudget = overBudget(await nightSpentUsd(stateDir, logTorn, options.config.maxCallUsd), options.config);
-  if (options.config.model !== "scripted" && !knownModelPrice(options.config.model)) throw new Error(`no price for ${options.config.model}; pick a priced model`);
+  assertModelPriced(options.config.model);
   const model = options.config.model === "scripted" ? makeScriptedModel() : createProviderFromModel(options.config.model);
   const spendContext = { item: "-", stage: "-" };
   const reportProvider = makeScriptedModel("local-report");
@@ -346,12 +373,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   console.log(receipt);
   await appendTimelineEvent(runDir, { agent: "crew", step: "resume", note: receipt.split("\n").at(-1) }, now);
 
-  try {
-    if (!(await stat(join(target, ".git"))).isDirectory()) throw new Error(`Target repository has no .git directory: ${target}`);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error(`Target repository has no .git directory: ${target}`);
-    throw error;
-  }
+  assertTargetRepo(target);
   const removedLock = await removeStaleIndexLock(target, gitDeps);
   if (removedLock) await appendTimelineEvent(runDir, { agent: "crew", step: "cleanup", note: "removed stale .git/index.lock" }, now);
   const resumed = resumedStageNames(rows);
@@ -372,18 +394,24 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   }
   const unfinished = (await store.list()).find((record) => record.status === "running" || record.status === "queued");
   if (unfinished) Object.assign(spendContext, { item: String(unfinished.metadata?.item ?? "-"), stage: String(unfinished.metadata?.stage ?? "-") });
-  if (unfinished?.status === "running") {
-    if (unfinished.error?.startsWith("stopped: budget")) {
-      // Budget cancellations are terminal and do not consume crash recoveries.
-    } else {
-      const recoveries = Number(unfinished.metadata?.recoveries ?? 0) + 1;
-      if (recoveries >= 2) await store.update(unfinished.id, { status: "failed", error: "crashed the crew twice", metadata: { ...unfinished.metadata, recoveries } });
-      else await store.update(unfinished.id, { metadata: { ...unfinished.metadata, recoveries } });
-    }
+  const crashed = (await store.list()).find((record) => record.id === crashRunId && (record.status === "running" || record.status === "queued"));
+  // Budget cancellations are terminal and do not consume crash recoveries.
+  if (crashed && !crashed.error?.startsWith("stopped: budget") && !(crashId && crashed.metadata?.lastCrashId === crashId)) {
+    const recoveries = Number(crashed.metadata?.recoveries ?? 0) + 1;
+    const metadata = { ...crashed.metadata, recoveries, ...(crashId ? { lastCrashId: crashId } : {}) };
+    if (recoveries >= 2) {
+      await appendTimelineEvent(runDir, { agent: String(crashed.metadata?.stage ?? "crew"), step: "recovery", note: `failed ${crashed.id}: crashed the crew twice` }, now);
+      await store.update(crashed.id, { status: "failed", error: "crashed the crew twice", metadata });
+    } else await store.update(crashed.id, { metadata });
   }
+  // Removed only once the count is stored, so a kill before this line cannot lose the crash.
+  await rm(crashPath, { force: true });
   const interrupted = (await store.list()).find((record) => record.status === "running" || record.status === "queued");
   if (interrupted && Number(interrupted.metadata?.recoveries ?? 0) < 2 && (!overBudget(await nightSpentUsd(stateDir, logTorn, options.config.maxCallUsd), options.config) || interrupted.metadata?.stage === "report")) {
+    // Left set if this throws, so the crash handler can name the run.
+    activeRunId = interrupted.id;
     await new DurableRunWorker({ controller, workerId: options.workerId ?? "night-shift-worker", maxRuns: 1, idleTimeoutMs: 50, recoverStaleAfterMs: 1 }).run();
+    activeRunId = undefined;
     let recovered = (await store.list()).find((record) => record.id === interrupted.id);
     if (recovered?.status === "succeeded" && !stageSucceeded(recovered)) recovered = await store.update(recovered.id, { status: "failed", error: "stage did not return exactly one successful tool result" });
     else if (recovered && stageSucceeded(recovered)) {
@@ -401,8 +429,14 @@ export async function runCrew(options: CrewOptions): Promise<void> {
     budgetLogged = true;
     await appendTimelineEvent(runDir, { agent: "crew", step: "budget", note: `stopped: budget ($${spent.toFixed(2)} of $${options.config.budgetUsd.toFixed(2)})` }, now);
   };
-  itemLoop: for (let itemNo = 1; itemNo <= options.config.maxFiles && now().getTime() - started.getTime() < maxTime; itemNo += 1) {
+  itemLoop: for (let itemNo = 1; itemNo <= options.config.maxFiles; itemNo += 1) {
     const item = `item-${itemNo}`;
+    if (now().getTime() - started.getTime() >= maxTime) {
+      const spentOut = overBudget(await nightSpentUsd(stateDir, logTorn, options.config.maxCallUsd), options.config);
+      const next = nextWork(await store.list(), options.config.maxFiles, spentOut);
+      if (next) await appendTimelineEvent(runDir, { agent: "crew", step: "hours", note: `stopped: hours cap reached before ${next.stage} of ${next.item}` }, now);
+      break;
+    }
     let records = await store.list();
     const itemRecords = records.filter((record) => record.metadata?.item === item);
     const itemStartSpent = await nightSpentUsd(stateDir, logTorn, options.config.maxCallUsd);
@@ -422,7 +456,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
         await store.update(pause.recordId, { metadata: { ...pendingPause.metadata, pausedRetry: true, pauseConsumed: true } });
       }
     }
-    const failed = itemRecords.find((record) => record.metadata?.gaveUp === true && record.metadata?.pausedRetry !== true || ((record.status === "failed" || record.status === "succeeded" && !stageSucceeded(record)) && !record.error?.startsWith("stopped: budget") && Number(record.metadata?.series ?? 0) === 1 && Number(record.metadata?.attempt ?? 1) >= 3));
+    const failed = itemRecords.find(isGivenUp);
     if (failed) {
       if (!failed.metadata?.gaveUpLogged) {
         const stage = String(failed.metadata?.stage ?? "unknown");
@@ -435,7 +469,6 @@ export async function runCrew(options: CrewOptions): Promise<void> {
     let file = scoutFile(itemRecords.find((record) => record.metadata?.stage === "scout" && stageSucceeded(record)));
     let budgetStopped = overBudget(itemStartSpent, options.config);
     for (const stage of STAGES) {
-      if (now().getTime() - started.getTime() >= maxTime) break;
       records = await store.list();
       const spent = await nightSpentUsd(stateDir, logTorn, options.config.maxCallUsd);
       if (overBudget(spent, options.config)) {
@@ -445,6 +478,10 @@ export async function runCrew(options: CrewOptions): Promise<void> {
       }
       const succeeded = records.filter((record) => record.metadata?.item === item && stageSucceeded(record));
       if (succeeded.some((record) => record.metadata?.stage === stage)) continue;
+      if (now().getTime() - started.getTime() >= maxTime) {
+        await appendTimelineEvent(runDir, { agent: "crew", step: "hours", file, note: `stopped: hours cap reached before ${stage} of ${item}` }, now);
+        break itemLoop;
+      }
       const previous = STAGES.slice(0, STAGES.indexOf(stage)).flatMap((prior) => {
         const record = succeeded.find((entry) => entry.metadata?.stage === prior);
         return record ? [{ stage: prior, output: parseResult(record.output?.content) }] : [];
@@ -480,6 +517,10 @@ export async function runCrew(options: CrewOptions): Promise<void> {
               metadata: { ...prior.metadata, gaveUp: true, gaveUpLogged: true, ...(pause.kind === "pause" ? { pausedRetry: true, pauseStartedAt: prior.endedAt ?? prior.updatedAt } : {}) },
             });
             if (pause.kind === "pause") {
+              if (!pauseFitsHours(now().getTime() - started.getTime(), pause.waitMs, maxTime)) {
+                await appendTimelineEvent(runDir, { agent: stage, step: stage, file, note: "stopped: hours cap reached before same-failure pause" }, now);
+                break itemLoop;
+              }
               await appendTimelineEvent(runDir, { agent: stage, step: stage, file, note: `pausing 15 min: same failure twice (${reason})` }, now);
               await new Promise((resolve) => setTimeout(resolve, pause.waitMs));
               await store.update(prior!.id, { metadata: { ...prior!.metadata, gaveUp: true, gaveUpLogged: true, pausedRetry: true, pauseConsumed: true, pauseStartedAt: prior!.endedAt ?? prior!.updatedAt } });
@@ -512,11 +553,14 @@ export async function runCrew(options: CrewOptions): Promise<void> {
         );
         const exactRun = submitted ?? (await store.list()).find((run) => run.metadata?.item === item && run.metadata?.stage === stage && run.metadata?.attempt === decision.attempt && Number(run.metadata?.series ?? 0) === decision.series);
         if (exactRun && !stageSucceeded(exactRun) && exactRun.status !== "failed") {
+          activeRunId = exactRun.id;
           try { await controller.dispatch(exactRun.id); }
           catch (error) {
+            // Any other error leaves activeRunId set for the crash handler.
             if (!(error instanceof OmegaSpendBudgetExceededError)) throw error;
             await store.update(exactRun.id, { status: "failed", error: "stopped: budget" });
           }
+          activeRunId = undefined;
         }
         stageRun = (await store.list()).find((run) => run.metadata?.item === item && run.metadata?.stage === stage && run.metadata?.attempt === decision.attempt && Number(run.metadata?.series ?? 0) === decision.series);
         if (stageRun?.status === "succeeded" && !stageSucceeded(stageRun)) {

@@ -1,10 +1,16 @@
-import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { appendTimelineEvent, runDirFor } from "./timeline.js";
+import { appendTimelineEvent, currentRunDir } from "./timeline.js";
 
-export async function logCrash(error: unknown, runsDir: string, now: () => Date = () => new Date(), step = "crashed"): Promise<void> {
+export async function logCrash(error: unknown, runsDir: string, now: () => Date = () => new Date(), step = "crashed", runId?: string): Promise<void> {
+  if (runId) {
+    const stateDir = join(runsDir, "state");
+    // The second line identifies this crash, so a restart counts it only once.
+    await writeFile(join(stateDir, "last-crash"), `${runId}\n${randomUUID()}`).catch((writeError) => {
+      console.error(`Could not record crashed run: ${writeError instanceof Error ? writeError.message : String(writeError)}`);
+    });
+  }
   const message = error instanceof Error ? error.message : String(error);
-  const startedText = await readFile(join(runsDir, "state/start-time"), "utf8").catch(() => "");
-  const started = startedText ? new Date(startedText) : now();
-  await appendTimelineEvent(runDirFor(runsDir, started), { agent: "crew", step, note: message }, now);
+  await appendTimelineEvent(await currentRunDir(runsDir, now), { agent: "crew", step, note: message }, now);
 }

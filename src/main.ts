@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { loadConfig } from "./config.js";
+import { ConfigLoadError, loadConfig, validateSetup } from "./config.js";
+export { ConfigLoadError } from "./config.js";
 import { dryRun } from "./crew/receipt.js";
-import { CrewAlreadyRunningError, runCrew } from "./crew/stages.js";
+import { CrewAlreadyRunningError, currentRunId, runCrew } from "./crew/stages.js";
 import { logCrash } from "./log/crash.js";
 
 export function isDryRun(args: string[] = process.argv.slice(2)): boolean {
@@ -20,8 +21,6 @@ export function exitCodeFor(error: unknown): number {
   return 1;
 }
 
-export class ConfigLoadError extends Error {}
-
 export function envFilePath(cwd = process.cwd()): string | undefined {
   const localEnvPath = resolve(cwd, ".env");
   if (existsSync(localEnvPath)) return localEnvPath;
@@ -32,24 +31,24 @@ export function envFilePath(cwd = process.cwd()): string | undefined {
 export async function main(args: string[]): Promise<number> {
   try {
     const envPath = envFilePath();
-    if (envPath) process.loadEnvFile(envPath);
+    if (envPath) {
+      try { process.loadEnvFile(envPath); }
+      catch (error) { throw new ConfigLoadError(`Could not load .env: ${error instanceof Error ? error.message : String(error)}`); }
+    }
     if (isHandoverOnly(args)) return 0;
     if (isDryRun(args)) {
       await dryRun({ stateDir: resolve("runs/state") });
       return 0;
     }
-    let config;
-    try { config = loadConfig(); }
-    catch (error) { throw new ConfigLoadError(error instanceof Error ? error.message : String(error)); }
-    try { await runCrew({ config }); }
-    catch (error) {
-      if (error instanceof Error && error.message.startsWith("no price for ")) throw new ConfigLoadError(error.message);
-      throw error;
-    }
+    const config = loadConfig();
+    validateSetup(config, resolve("runs/state/start-time"));
+    await runCrew({ config });
     return 0;
   } catch (error) {
+    const refused = error instanceof CrewAlreadyRunningError;
+    const runId = refused || error instanceof ConfigLoadError ? undefined : currentRunId();
     try {
-      await logCrash(error, resolve("runs"), undefined, error instanceof CrewAlreadyRunningError ? "refused" : "crashed");
+      await logCrash(error, resolve("runs"), undefined, refused ? "refused" : "crashed", runId);
     } catch (logError) {
       console.error(`Could not write crash timeline: ${logError instanceof Error ? logError.message : String(logError)}`);
     }
@@ -62,7 +61,7 @@ const entryPoint = process.argv[1];
 if (entryPoint && import.meta.url === pathToFileURL(resolve(entryPoint)).href) {
   const crash = (error: unknown): void => {
     void (async () => {
-      try { await logCrash(error, resolve("runs")); }
+      try { await logCrash(error, resolve("runs"), undefined, "crashed", currentRunId()); }
       catch (logError) { console.error(`Could not write crash timeline: ${logError instanceof Error ? logError.message : String(logError)}`); }
       console.error(error instanceof Error ? error.message : String(error));
       process.exit(1);

@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { loadConfig, validateConfig } from "../src/config.js";
+import { afterEach, describe, expect, it } from "vitest";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ConfigLoadError, loadConfig, validateConfig, validateSetup } from "../src/config.js";
+
+const tempDirs: string[] = [];
+afterEach(async () => { await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true }))); });
 
 const validConfig = {
   targetRepoPath: "../chrono",
@@ -37,5 +43,42 @@ describe("config validation", () => {
 
   it("rejects a non-object configuration", () => {
     expect(() => validateConfig(null)).toThrow("configuration must be an object");
+  });
+
+  it("rejects a per-call cap at or above the full budget", () => {
+    expect(() => validateConfig({ ...validConfig, maxCallUsd: 5 })).toThrow("maxCallUsd must be less than budgetUsd");
+  });
+
+  it("preflights git, provider credentials, price, and a persisted start time", async () => {
+    const root = await mkdtemp(join(tmpdir(), "night-shift-config-"));
+    tempDirs.push(root);
+    const targetRepoPath = join(root, "target");
+    await mkdir(targetRepoPath);
+    await mkdir(join(targetRepoPath, ".git"));
+    const config = { ...validConfig, targetRepoPath };
+    const previousGemini = process.env.GEMINI_API_KEY;
+    const previousGoogle = process.env.GOOGLE_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GOOGLE_API_KEY;
+    try {
+      expect(() => validateSetup({ ...config, model: "google:gemini-2.5-flash" }, join(root, "start-time"))).toThrow("missing GEMINI_API_KEY or GOOGLE_API_KEY");
+      expect(() => validateSetup({ ...config, model: "google:not-priced" }, join(root, "start-time"))).toThrow("no price for google:not-priced");
+      await writeFile(join(root, "start-time"), "not a date");
+      expect(() => validateSetup(config, join(root, "start-time"))).toThrow("Invalid persisted start time");
+      await rm(join(targetRepoPath, ".git"), { recursive: true });
+      expect(() => validateSetup(config, join(root, "missing-time"))).toThrow("Target repository has no .git directory");
+      await writeFile(join(targetRepoPath, ".git"), "gitdir: elsewhere\n");
+      expect(() => validateSetup(config, join(root, "missing-time"))).toThrow(ConfigLoadError);
+    } finally {
+      if (previousGemini === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = previousGemini;
+      if (previousGoogle === undefined) delete process.env.GOOGLE_API_KEY; else process.env.GOOGLE_API_KEY = previousGoogle;
+    }
+  });
+
+  it("wraps invalid YAML loading as a setup error", async () => {
+    const root = await mkdtemp(join(tmpdir(), "night-shift-config-"));
+    tempDirs.push(root);
+    await writeFile(join(root, "bad.yml"), "broken: [");
+    expect(() => loadConfig(join(root, "bad.yml"))).toThrow(ConfigLoadError);
   });
 });

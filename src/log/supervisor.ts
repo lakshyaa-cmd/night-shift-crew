@@ -1,12 +1,9 @@
-import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { appendTimelineEvent, runDirFor } from "./timeline.js";
+import { appendTimelineEvent, currentRunDir } from "./timeline.js";
 
 export async function logRestart(runsDir: string, code: number, now: () => Date = () => new Date()): Promise<void> {
-  const startedText = await readFile(resolve(runsDir, "state/start-time"), "utf8").catch(() => "");
-  const started = startedText ? new Date(startedText) : now();
-  await appendTimelineEvent(runDirFor(runsDir, started), {
+  await appendTimelineEvent(await currentRunDir(runsDir, now), {
     agent: "supervisor",
     step: "restart",
     note: `crew exited ${code}`,

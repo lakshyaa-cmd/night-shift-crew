@@ -1,5 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { knownModelPrice } from "@future-agi/omega-core";
 import { parse } from "yaml";
+
+export class ConfigLoadError extends Error {}
 
 export interface NightshiftConfig {
   targetRepoPath: string;
@@ -16,32 +19,36 @@ export interface NightshiftConfig {
 
 export function validateConfig(value: unknown): NightshiftConfig {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error("nightshift.yml: configuration must be an object");
+    throw new ConfigLoadError("nightshift.yml: configuration must be an object");
   }
 
   const config = value as Record<string, unknown>;
   const stringField = (field: "targetRepoPath" | "targetRepoSlug" | "baseBranch" | "model"): string => {
     const result = config[field];
     if (typeof result !== "string" || result.trim() === "") {
-      throw new Error(`nightshift.yml: field ${field} must be a non-empty string`);
+      throw new ConfigLoadError(`nightshift.yml: field ${field} must be a non-empty string`);
     }
     return result;
   };
   const numberField = (field: "hours" | "maxFiles" | "budgetUsd" | "maxCallUsd" | "sabotageMutants"): number => {
     const result = config[field];
     if (typeof result !== "number" || !Number.isFinite(result) || result <= 0) {
-      throw new Error(`nightshift.yml: field ${field} must be a positive finite number`);
+      throw new ConfigLoadError(`nightshift.yml: field ${field} must be a positive finite number`);
     }
     if ((field === "maxFiles" || field === "sabotageMutants") && !Number.isInteger(result)) {
-      throw new Error(`nightshift.yml: field ${field} must be a positive integer`);
+      throw new ConfigLoadError(`nightshift.yml: field ${field} must be a positive integer`);
     }
     return result;
   };
 
   const ruleAllowlist = config.ruleAllowlist;
   if (!Array.isArray(ruleAllowlist) || !ruleAllowlist.every((rule) => typeof rule === "string" && rule.trim() !== "")) {
-    throw new Error("nightshift.yml: field ruleAllowlist must be an array of non-empty strings");
+    throw new ConfigLoadError("nightshift.yml: field ruleAllowlist must be an array of non-empty strings");
   }
+
+  const budgetUsd = numberField("budgetUsd");
+  const maxCallUsd = numberField("maxCallUsd");
+  if (maxCallUsd >= budgetUsd) throw new ConfigLoadError("nightshift.yml: maxCallUsd must be less than budgetUsd");
 
   return {
     targetRepoPath: stringField("targetRepoPath"),
@@ -49,8 +56,8 @@ export function validateConfig(value: unknown): NightshiftConfig {
     baseBranch: stringField("baseBranch"),
     hours: numberField("hours"),
     maxFiles: numberField("maxFiles"),
-    budgetUsd: numberField("budgetUsd"),
-    maxCallUsd: numberField("maxCallUsd"),
+    budgetUsd,
+    maxCallUsd,
     model: stringField("model"),
     ruleAllowlist,
     sabotageMutants: numberField("sabotageMutants"),
@@ -58,5 +65,35 @@ export function validateConfig(value: unknown): NightshiftConfig {
 }
 
 export function loadConfig(path = "nightshift.yml"): NightshiftConfig {
-  return validateConfig(parse(readFileSync(path, "utf8")));
+  try { return validateConfig(parse(readFileSync(path, "utf8"))); }
+  catch (error) {
+    if (error instanceof ConfigLoadError) throw error;
+    throw new ConfigLoadError(error instanceof Error ? error.message : String(error));
+  }
+}
+
+export function assertModelPriced(model: string): void {
+  if (model !== "scripted" && !knownModelPrice(model)) throw new ConfigLoadError(`no price for ${model}; pick a priced model`);
+}
+
+export function assertTargetRepo(path: string): void {
+  let isDirectory = false;
+  try { isDirectory = statSync(`${path}/.git`).isDirectory(); }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+  }
+  if (!isDirectory) throw new ConfigLoadError(`Target repository has no .git directory: ${path}`);
+}
+
+export function validateSetup(config: NightshiftConfig, startTimePath = "runs/state/start-time"): void {
+  assertModelPriced(config.model);
+  if (config.model.startsWith("google:") && !process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY) {
+    throw new ConfigLoadError("missing GEMINI_API_KEY or GOOGLE_API_KEY for configured Google model");
+  }
+  assertTargetRepo(config.targetRepoPath);
+  if (existsSync(startTimePath)) {
+    const value = readFileSync(startTimePath, "utf8");
+    if (!Number.isFinite(new Date(value).getTime())) throw new ConfigLoadError(`Invalid persisted start time: ${startTimePath}`);
+  }
 }

@@ -1,9 +1,15 @@
-import { appendFile, mkdir } from "node:fs/promises";
+import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export function runDirFor(runsDir: string, startDate: Date): string {
   const date = [startDate.getFullYear(), String(startDate.getMonth() + 1).padStart(2, "0"), String(startDate.getDate()).padStart(2, "0")].join("-");
   return join(runsDir, date);
+}
+
+/** The night's run folder; today's when the stored start time is missing or invalid. */
+export async function currentRunDir(runsDir: string, now: () => Date): Promise<string> {
+  const stored = new Date(await readFile(join(runsDir, "state/start-time"), "utf8").catch(() => ""));
+  return runDirFor(runsDir, Number.isFinite(stored.getTime()) ? stored : now());
 }
 
 export interface TimelineEvent {
