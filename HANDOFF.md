@@ -107,3 +107,22 @@ Template:
 - Scratch-copy checks (scripted model, fake origin): `kill -9` of the crew → night.sh restarts it, scout is skipped, test re-runs, the half edit and the new file in src/ are gone, a file in the target's root is kept, and every stage succeeded once with 0 recoveries counted. SIGHUP: night.sh and the crew survive. SIGTERM to night.sh or Ctrl-C while the crew runs: both gone in about 1 s. **SIGTERM during the 60 s restart sleep took 59 s** (fix 3). The 130 exit code was not captured: `kill 0` also killed the wrapper that records it.
 - Not checked: `pkill -9 -f "src/main.ts"` itself (the lock holder was killed by pid, so the pattern could not match another run), and a real crash that writes last-crash.
 - Next session should: get Tirion working again (user's choice of provider), resume the session with the fixes file, re-check, commit, then 3c-b, then 6.
+
+## 2026-12-23 15:05 IST, Phase 2b prompts 3c-a, 3c-b, 6, done (waiting for the three reviewers)
+- Commits: `cc5d2e1` (3c-a, Tirion `sess_77058b1c24637b05` + `sess_b25f75ff29ef028d`), `dab4300` (3c-b, `sess_0489eb04ca2e73ca`), `f88e51d` (6, `sess_3c47ddfb9189147f`), plus docs commits `9266fd9`, `56b8102`, `7e94215`.
+- Tirion's model: GPT-6 Luna (ChatGPT sign-in) up to `fe2b102` and for the first part of `cc5d2e1`, until its quota ran out on Dec 23 at 01:29 IST. From `sess_b25f75ff29ef028d` on: Claude Sonnet 5.6 through the user's Claude Pro plan, **approved by the user for 2026-12-23 only**. It is set per call with `TIRION_BUILD_PROVIDER_PROFILE=claude_code TIRION_BUILD_BASE_MODEL=claude-sonnet-5-6`; Tirion's saved settings are unchanged, so without these it falls back to the exhausted ChatGPT quota.
+- Numbers at `f88e51d`: tsc clean; 160 tests, 3 runs one after another, all pass (~70 s each); coverage 95.5% of lines locally. SonarQube Cloud on `7e94215`: gate OK, new-code coverage 91.4%, 0 open issues, 0 hotspots. CI and the gate were also green after 3c-a (89.2%) and 3c-b (91.1%).
+- Sent back to Tirion:
+  - 3c-a: the 9 points in `docs/phase-2b-3c-a-fixes.md`. The first try stopped after 35 s because Tirion used a shell command that needed approval; the prompts now ask for plain commands only.
+  - 3c-b: the exit-2 path had no crew-level test; the log could say "attempt 4/3"; a call refused under budget logged no reason; the paid-model spend path had no crew-level test.
+  - 6: no test for "never commit for the scripted model" and "not before 30 minutes"; the interval is now a named constant.
+- Scratch-copy checks (scripted model, fake origin; repeated on the final code): `pkill -9 -f "src/main.ts"` → `npm run night` restarted the crew, skipped scout, re-ran test, removed the half edit and the new src file, and all 7 stages succeeded once (exit 0). SIGHUP: both survive. SIGTERM while the crew runs, SIGTERM in the restart sleep, and Ctrl-C: exit 130 in 0.1 s or less, nothing left running. On the 3c-a and 3c-b code, a stage that crashes the crew twice is failed and the crew moves on, and manual kills are not counted.
+- Paid model, faked network and dummy key (no real request): 14 calls gave 14 spend lines; with a $0.20 budget and $0.05 per call it stopped at $0.16 and the local model wrote the report.
+- Known gaps:
+  - No real model call was made, and `nightshift.yml` still has `model: scripted`. The stages are still placeholders (Phases 3-5).
+  - Run-log commits happen only at the end of a stage, 30 minutes apart, so the last lines of the night must be committed by hand.
+  - If anyone else pushes to the crew repo's `main` during the night, the crew's log pushes are rejected and logged until someone pulls. It never forces.
+  - One call that `maxCallUsd` refuses stops the whole night, also after a restart, even with budget left (the log gives the reason).
+  - `childEnv()` must be used for the jest, tirion and gh calls when Phase 3 adds them.
+  - The suite hits its 5 s test limits when two runs share this Mac (19 timeouts, no wrong results). Run it alone, and expect the same if it runs during the night.
+- Next session should: apply the reviewers' fixes, then Phase 3. Tirion needs a working provider after Dec 23.
