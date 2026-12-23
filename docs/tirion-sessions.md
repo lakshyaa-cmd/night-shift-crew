@@ -1,6 +1,6 @@
 # Tirion sessions
 
-Every change to the crew's source and tests (`src/`, `test/`) was written by Tirion (Sonar's coding agent, v0.5.0, GPT-6 Luna on a ChatGPT sign-in). The one exception is `33816e3`, which only added empty `src/` and `test/` folders with the CI config. Claude wrote the Tirion prompts, reviewed each change and made the commits. This table is built from the `Tirion-Session` commit trailers:
+Every change to the crew's source and tests (`src/`, `test/`) was written by Tirion (Sonar's coding agent, v0.5.0). The one exception is `33816e3`, which only added empty `src/` and `test/` folders with the CI config. Claude wrote the Tirion prompts, reviewed each change and made the commits. Tirion's model was GPT-6 Luna (ChatGPT sign-in) up to `fe2b102` and for session `sess_77058b1c24637b05`, the first part of `cc5d2e1`. That quota ran out on 2026-12-23 at 01:29 IST, so from session `sess_b25f75ff29ef028d` on, the same day, Tirion ran on Claude Sonnet 5.6 (Claude Pro plan). This table is built from the `Tirion-Session` commit trailers:
 
 ```bash
 TZ=Asia/Kolkata git log --date=format-local:'%Y-%m-%d %H:%M' --format='%h|%(trailers:key=Tirion-Session,valueonly)|%ad|%s' main
@@ -23,5 +23,6 @@ TZ=Asia/Kolkata git log --date=format-local:'%Y-%m-%d %H:%M' --format='%h|%(trai
 | cf961d7 | `sess_5a0adbce7c25bcbd` | 2026-12-20 17:59 | fix: end the item loop with a labeled break at the hours cap (Sonar S2310) | `src/crew/stages.ts` |
 | dcc0054 | `sess_fc7026dfd60d33d3` | 2026-12-20 18:46 | fix: budget hardening (Phase 2b prompt 3) | `nightshift.yml`, `src/config.ts`, `src/crew/budget.ts`, `src/crew/receipt.ts`, `src/crew/stages.ts`, `src/main.ts`, `test/budget.test.ts`, `test/config.test.ts`, `test/crew.test.ts`, `test/main.test.ts` |
 | fe2b102 | `sess_72381f9bfc02eb36` | 2026-12-21 22:37 | feat: git safety in the target clone (Phase 2b prompt 4) | `src/crew/git.ts`, `src/crew/stages.ts`, `test/crew.test.ts`, `test/git.test.ts` |
+| cc5d2e1 | `sess_77058b1c24637b05`, `sess_b25f75ff29ef028d` | 2026-12-23 14:14 | fix: lock, supervisor, crash recovery and setup checks (Phase 2b prompt 3c-a) | `scripts/night.sh`, `src/config.ts`, `src/crew/stages.ts`, `src/log/crash.ts`, `src/log/supervisor.ts`, `src/log/timeline.ts`, `src/main.ts`, `test/config.test.ts`, `test/crew.test.ts`, `test/main.test.ts`, `test/supervisor.test.ts` |
 
 Before submission, the session transcripts will be exported to `docs/tirion-sessions/<id>.md`, with secrets removed (PHASES.md Phase 7 step 6). Add a row for each new Tirion commit.
