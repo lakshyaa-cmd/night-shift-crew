@@ -2,6 +2,7 @@ import { access, rm } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { NightshiftConfig } from "../config.js";
+import { childEnv } from "./child-env.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -13,7 +14,8 @@ export interface GitDependencies {
 }
 
 export const defaultGitDependencies: GitDependencies = {
-  exec: async (command, args, cwd) => (await execFileAsync(command, args, { cwd })).stdout.trim(),
+  // A push that would prompt or hang must fail instead of stalling the night.
+  exec: async (command, args, cwd) => (await execFileAsync(command, args, { cwd, env: { ...childEnv(command), GIT_TERMINAL_PROMPT: "0" }, timeout: args[0] === "push" ? 120_000 : 0 })).stdout.trim(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 

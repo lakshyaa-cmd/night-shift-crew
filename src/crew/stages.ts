@@ -10,7 +10,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { dirname, join, resolve } from "node:path";
 import { assertModelPriced, assertTargetRepo, type ConfigLoadError, type NightshiftConfig } from "../config.js";
-import { appendTimelineEvent, runDirFor } from "../log/timeline.js";
+import { publishRunLog } from "../log/publish.js";
+import { appendTimelineEvent, runDirFor, type TimelineEvent } from "../log/timeline.js";
+import { childEnv } from "./child-env.js";
 import { buildReceipt, formatReceipt, resumedStageNames } from "./receipt.js";
 import { STAGES, type Stage } from "./stage-names.js";
 export { STAGES, type Stage } from "./stage-names.js";
@@ -22,6 +24,7 @@ export { stageSucceeded } from "./stage-success.js";
 const execFileAsync = promisify(execFile);
 const LOCAL_REPORT = "local-report";
 const REPORT_MOVED = "stopped: budget (report moved to the local no-cost model)";
+const PUBLISH_INTERVAL_MS = 30 * 60_000;
 let activeRunId: string | undefined;
 export function currentRunId(): string | undefined { return activeRunId; }
 
@@ -33,7 +36,9 @@ export interface FixResult { fixed: string[]; note: string }
 export interface GateResult { accepted: boolean; note: string }
 export interface TimeMachineResult { bugsCaught: number; note: string }
 export interface ReportResult { report: string; note: string }
-type StageResult = ScoutResult | TestResult | SabotageResult | FixResult | GateResult | TimeMachineResult | ReportResult;
+/** What a stage knows about its own work; each fills a timeline column. */
+export interface StageRefs { tirionSession?: string; sha?: string; sonarAnalysis?: string }
+type StageResult = StageRefs & (ScoutResult | TestResult | SabotageResult | FixResult | GateResult | TimeMachineResult | ReportResult);
 
 export type AttemptDecision = { kind: "done" } | { kind: "run"; attempt: number; waitMs: number; series: number } | { kind: "gaveUp"; reason: string } | { kind: "budget" };
 export type FailurePauseDecision = { kind: "none" } | { kind: "pause"; waitMs: number; recordId: string };
@@ -130,6 +135,7 @@ export interface CrewOptions {
   stageCostUsd?: number;
   pauseMs?: number;
   gitDependencies?: GitDependencies;
+  demo?: boolean;
 }
 
 function makeScriptedModel(id = "scripted") {
@@ -201,6 +207,13 @@ function parseResult(content: unknown): unknown {
   try { return JSON.parse(content) as unknown; } catch { return content; }
 }
 
+export function resultRefs(record: DurableRunRecord): Pick<TimelineEvent, keyof StageRefs> {
+  const output = parseResult(record.output?.toolResults?.[0]?.content);
+  const result = (typeof output === "object" && output !== null ? output : {}) as Record<string, unknown>;
+  const text = (value: unknown) => typeof value === "string" ? value : undefined;
+  return { tirionSession: text(result.tirionSession), sha: text(result.sha), sonarAnalysis: text(result.sonarAnalysis) };
+}
+
 async function loadStartTime(path: string, now: () => Date): Promise<Date> {
   await mkdir(dirname(path), { recursive: true });
   try {
@@ -240,8 +253,8 @@ export async function isLiveLockOwner(
 
 async function processDetails(pid: number): Promise<ProcessDetails> {
   const [{ stdout: command }, { stdout: startTime }] = await Promise.all([
-    execFileAsync("ps", ["-ww", "-p", String(pid), "-o", "command="], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" } }),
-    execFileAsync("ps", ["-ww", "-p", String(pid), "-o", "lstart="], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" } }),
+    execFileAsync("ps", ["-ww", "-p", String(pid), "-o", "command="], { env: { ...childEnv("ps"), LC_ALL: "C", TZ: "UTC" } }),
+    execFileAsync("ps", ["-ww", "-p", String(pid), "-o", "lstart="], { env: { ...childEnv("ps"), LC_ALL: "C", TZ: "UTC" } }),
   ]);
   return { command, startTime };
 }
@@ -347,6 +360,13 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   const target = resolve(options.config.targetRepoPath);
   const gitDeps = options.gitDependencies ?? defaultGitDependencies;
   let outsideUntrackedLogged = false;
+  // GitHub's push times show the log was written during the night. Demo and scripted runs are not a night.
+  let publishedAt = started.getTime();
+  const publishIfDue = async (): Promise<void> => {
+    if (options.demo || options.config.model === "scripted" || now().getTime() - publishedAt < PUBLISH_INTERVAL_MS) return;
+    publishedAt = now().getTime();
+    await publishRunLog(runDir, now, gitDeps.exec);
+  };
   const itemBranch = (item: string) => `night-shift/${nightItemId(started, item)}`;
   const prepare = (item: string, sha: string | undefined, fetch: boolean) => prepareItem(target, options.config, itemBranch(item), sha, { fetch }, {
     ...gitDeps,
@@ -427,7 +447,8 @@ export async function runCrew(options: CrewOptions): Promise<void> {
       const stage = String(recovered.metadata?.stage ?? "unknown");
 
       const handoff = JSON.parse(recovered.input.input as string) as Handoff;
-      await appendTimelineEvent(runDir, { agent: stage, step: stage, file: handoff.file, note: await completionNote(recovered, item, stage, await nightSpentUsd(stateDir, logTorn, options.config.maxCallUsd)) }, now);
+      await appendTimelineEvent(runDir, { agent: stage, step: stage, file: handoff.file, ...resultRefs(recovered), note: await completionNote(recovered, item, stage, await nightSpentUsd(stateDir, logTorn, options.config.maxCallUsd)) }, now);
+      await publishIfDue();
     }
   }
 
@@ -594,6 +615,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
         }
         if (stageRun?.status === "failed") {
           if (decision.attempt < 3) await appendTimelineEvent(runDir, { agent: stage, step: stage, file, note: `attempt ${decision.attempt}/3 of ${stage} failed: ${stageRun.error ?? "unknown error"}; attempt ${decision.attempt + 1}/3 in ${Math.ceil((retryDelaysMs[decision.attempt - 1] ?? 0) / 1000)}s` }, now);
+          await publishIfDue();
           continue;
         }
         if (stageRun?.status !== "succeeded") {
@@ -611,7 +633,8 @@ export async function runCrew(options: CrewOptions): Promise<void> {
       if (!stageRun || !stageSucceeded(stageRun)) break;
       if (stage === "scout") file = scoutFile(stageRun);
       const totalAfterStage = await nightSpentUsd(stateDir, logTorn, options.config.maxCallUsd);
-      await appendTimelineEvent(runDir, { agent: stage, step: stage, file, note: await completionNote(stageRun, item, stage, totalAfterStage) }, now);
+      await appendTimelineEvent(runDir, { agent: stage, step: stage, file, ...resultRefs(stageRun), note: await completionNote(stageRun, item, stage, totalAfterStage) }, now);
+      await publishIfDue();
       if (overBudget(totalAfterStage, options.config)) {
         budgetStopped = true;
         await logBudget(totalAfterStage);

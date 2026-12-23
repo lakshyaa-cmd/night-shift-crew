@@ -813,6 +813,37 @@ describe("durable work item stages", () => {
     expect(await readFile(join(root, "runs", dateDir, "timeline.log"), "utf8")).toContain("stopped: budget ($0.06 of $0.05)");
   }, 45_000);
 
+  it.each([
+    { demo: false, model: "google:gemini-2.5-flash", minutes: 31, commits: 1 },
+    { demo: true, model: "google:gemini-2.5-flash", minutes: 31, commits: 0 },
+    { demo: false, model: "scripted", minutes: 31, commits: 0 },
+    { demo: false, model: "google:gemini-2.5-flash", minutes: 29, commits: 0 },
+  ])("publishes the run log after 30 minutes, and a push failure does not stop the crew (demo: $demo, $model, $minutes min)", async ({ demo, model, minutes, commits }) => {
+    const root = await tempDir();
+    vi.stubEnv("GEMINI_API_KEY", "dummy-key");
+    const stateDir = join(root, "runs/state");
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(join(stateDir, "start-time"), "2026-12-20T12:00:00.000Z");
+    const calls: string[] = [];
+    const gitDependencies = {
+      ...defaultGitDependencies,
+      exec: async (command: string, args: string[], cwd: string) => {
+        if (cwd !== root) return defaultGitDependencies.exec(command, args, cwd);
+        calls.push(args[0]!);
+        if (args[0] === "push") throw new Error("push rejected");
+        return args[0] === "branch" ? "main" : "M runs";
+      },
+    };
+    // Over budget from the start: only the local report runs, so nothing is sent to the paid model.
+    await runCrew({ config: { ...baseConfig, targetRepoPath: await initTarget(root), model, budgetUsd: 0.05, maxCallUsd: 0.1 }, runsDir: join(root, "runs"), stateDir, delayMs: 0, demo, gitDependencies, now: () => new Date(`2026-12-20T12:${minutes}:00.000Z`) });
+    expect(calls.filter((call) => call === "commit")).toHaveLength(commits);
+    expect(calls.filter((call) => call === "push")).toHaveLength(commits);
+    const [report] = await new FileDurableRunStore(join(stateDir, "runs.json")).list();
+    expect(report?.status).toBe("succeeded");
+    const log = await readFile(join(root, "runs/2026-12-20/timeline.log"), "utf8");
+    expect(log.includes("run log not published: push rejected")).toBe(commits > 0);
+  });
+
   it("runs only a local report when a fresh night starts over budget", async () => {
     const root = await tempDir();
     await runCrew({ config: { ...baseConfig, targetRepoPath: await initTarget(root), budgetUsd: 0.05, maxCallUsd: 0.1 }, runsDir: join(root, "runs"), stateDir: join(root, "runs/state"), delayMs: 0, now: () => new Date("2026-12-20T12:00:00.000Z") });

@@ -6,6 +6,7 @@ export { ConfigLoadError } from "./config.js";
 import { dryRun } from "./crew/receipt.js";
 import { CrewAlreadyRunningError, currentRunId, runCrew } from "./crew/stages.js";
 import { logCrash } from "./log/crash.js";
+import { redactConsoleError } from "./log/redact.js";
 
 export function isDryRun(args: string[] = process.argv.slice(2)): boolean {
   return args.includes("--dry-run");
@@ -42,7 +43,7 @@ export async function main(args: string[]): Promise<number> {
     }
     const config = loadConfig();
     validateSetup(config, resolve("runs/state/start-time"));
-    await runCrew({ config });
+    await runCrew({ config, demo: args.includes("--demo") });
     return 0;
   } catch (error) {
     const refused = error instanceof CrewAlreadyRunningError;
@@ -59,6 +60,7 @@ export async function main(args: string[]): Promise<number> {
 
 const entryPoint = process.argv[1];
 if (entryPoint && import.meta.url === pathToFileURL(resolve(entryPoint)).href) {
+  redactConsoleError();
   const crash = (error: unknown): void => {
     void (async () => {
       try { await logCrash(error, resolve("runs"), undefined, "crashed", currentRunId()); }
