@@ -30,5 +30,6 @@ TZ=Asia/Kolkata git log --date=format-local:'%Y-%m-%d %H:%M' --format='%h|%(trai
 | 564e47b | `sess_5e286b9dc0cc7b5c` | 2026-12-23 15:37 | feat: SonarQube Cloud client for coverage and issues (Phase 3 prompt 1) | `src/sonar/client.ts`, `test/sonar.test.ts` |
 | 6f93475 | `sess_dc926418c6df7687` | 2026-12-23 15:44 | test: split the slow crew tests into three files that run in parallel | `test/crew-budget.test.ts`, `test/crew-helpers.ts`, `test/crew-recovery.test.ts`, `test/crew.test.ts` |
 | 5c861d5 | `sess_9f7556b81dff923f` | 2026-12-23 15:59 | feat: Tirion wrapper with budget, saved sessions, rate-limit waits and a hard end time (Phase 3 prompt 3) | `src/config.ts`, `src/crew/budget.ts`, `src/sonar/client.ts`, `src/tirion.ts`, `test/config.test.ts`, `test/crew-budget.test.ts`, `test/crew-helpers.ts`, `test/crew-recovery.test.ts`, `test/main.test.ts`, `test/tirion.test.ts` |
+| eb41d58 | `sess_b145a8716bbfac65` | 2026-12-23 16:17 | feat: sonarjs and Tirion review checks for every edit (Phase 3 prompt 3b) | `src/checks/review.ts`, `src/checks/sonarjs.ts`, `src/tirion.ts`, `test/checks.test.ts`, `test/main.test.ts`, `test/tirion.test.ts` |
 
 Before submission, the session transcripts will be exported to `docs/tirion-sessions/<id>.md`, with secrets removed (PHASES.md Phase 7 step 6). Add a row for each new Tirion commit.
