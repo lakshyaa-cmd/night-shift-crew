@@ -2,7 +2,9 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ModelProvider, ModelRequest, OmegaSpendAttemptSettlement } from "@future-agi/omega-core";
+import { OmegaSpendBudgetExceededError, type ModelProvider, type ModelRequest, type OmegaSpendAttemptSettlement } from "@future-agi/omega-core";
+import { ConfigLoadError } from "../src/config.js";
+import { exitCodeFor } from "../src/main.js";
 import { functionModel } from "@future-agi/omega-core/testing";
 import { appendSpend, appendUnpricedSpend, guardModelProvider, modelSpendHook, nightSpentUsd, overBudget, assertCallBudget } from "../src/crew/budget.js";
 
@@ -63,6 +65,74 @@ describe("night spend ledger", () => {
     await appendSpend(dir, entry(0.6));
     await expect(guarded.generate(request)).rejects.toThrow("stopped: budget");
     expect(calls).toBe(1);
+  });
+  // A paid provider as the ledgers see it; 1000 estimated input tokens of gemini-2.5-flash cost $0.0003.
+  const paid = (generate: ModelProvider["generate"], extra: Partial<ModelProvider> = {}): ModelProvider => ({
+    id: "google:gemini-2.5-flash", supports: ["text"], honorsMaxOutputTokens: true, billing: "paid",
+    hardBudget: { estimateInputTokens: () => 1000 }, generate, ...extra,
+  } as ModelProvider);
+  const paidRequest = { messages: [{ role: "user", content: "hi" }], tools: [], agent: { id: "test" } } as unknown as ModelRequest;
+  const ok = async () => ({ content: "ok", usage: { inputTokens: 1000, outputTokens: 10, totalTokens: 1010 } });
+
+  it("caps each call, seeds the night ledger from spend.jsonl every call and writes one line per call", async () => {
+    const dir = await stateDir();
+    const settlements: OmegaSpendAttemptSettlement[] = [];
+    const bounds: number[] = [];
+    const hook = modelSpendHook(dir, () => ({ item: "item-1", stage: "test" }));
+    const guarded = guardModelProvider(paid(async (request) => { bounds.push(request.maxOutputTokens!); return ok(); }), dir, { budgetUsd: 1, maxCallUsd: 0.001 }, undefined, {
+      onSettle: async (settlement) => { settlements.push(settlement); await hook(settlement); },
+    });
+    await guarded.generate(paidRequest);
+    await appendSpend(dir, entry(0.5));
+    await guarded.generate(paidRequest);
+    expect(bounds.every((bound) => bound > 0 && bound <= 280)).toBe(true);
+    const rows = (await readFile(join(dir, "spend.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line) as { source: string });
+    expect(rows.map((row) => row.source)).toEqual(["model", "tool", "model"]);
+    expect(settlements).toHaveLength(2);
+    expect(settlements[1]!.spend.usd).toBeGreaterThan(0.5);
+  });
+  it("turns Omega's usd refusal into a budget stop without calling the provider", async () => {
+    let calls = 0;
+    const guarded = guardModelProvider(paid(async () => { calls += 1; return ok(); }), await stateDir(), { budgetUsd: 1, maxCallUsd: 0.0001 }, undefined, { onSettle: async () => {} });
+    await expect(guarded.generate(paidRequest)).rejects.toThrow(/^stopped: budget \(.*USD budget/);
+    expect(calls).toBe(0);
+  });
+  it.each([["usd", true], ["tokens", true], ["capability", false]] as const)("classifies a %s refusal from generate and stream", async (dimension, isBudget) => {
+    const refuse = () => { throw new OmegaSpendBudgetExceededError({ status: "block", dimension, reason: "refused here" }); };
+    const guarded = guardModelProvider(paid(async () => refuse(), { stream: async function* () { refuse(); } }), await stateDir(), { budgetUsd: 1, maxCallUsd: 0.5 });
+    const drain = async () => { for await (const event of guarded.stream!(paidRequest)) void event; };
+    for (const call of [() => guarded.generate(paidRequest), drain]) {
+      const error = await call().then(() => undefined, (caught: unknown) => caught as Error);
+      expect(error?.message).toBe(isBudget ? "stopped: budget (refused here)" : "refused here");
+      expect(exitCodeFor(error)).toBe(isBudget ? 1 : 2);
+    }
+  });
+  it("reports a provider the ledger cannot budget as a configuration error", async () => {
+    const configErrors: unknown[] = [];
+    const guarded = guardModelProvider(paid(ok, { honorsMaxOutputTokens: false }), await stateDir(), { budgetUsd: 1, maxCallUsd: 0.5 }, undefined, {
+      onSettle: async () => {}, onConfigError: (error) => { configErrors.push(error); },
+    });
+    await expect(guarded.generate(paidRequest)).rejects.toBeInstanceOf(ConfigLoadError);
+    expect(configErrors).toHaveLength(1);
+  });
+  it("guards stream and passes on only listed fields", async () => {
+    const dir = await stateDir();
+    let calls = 0;
+    const hidden = Symbol("unguarded");
+    const inner = paid(ok, { requestModel: "wire", stream: async function* () { calls += 1; } });
+    const guarded = guardModelProvider({ ...inner, [hidden]: () => inner } as ModelProvider, dir, { budgetUsd: 1, maxCallUsd: 0.5 });
+    expect(guarded).toMatchObject({ id: inner.id, requestModel: "wire", billing: "paid", honorsMaxOutputTokens: true });
+    expect(Object.getOwnPropertySymbols(guarded)).toEqual([]);
+    await appendSpend(dir, entry(0.6));
+    await expect((async () => { for await (const event of guarded.stream!(paidRequest)) void event; })()).rejects.toThrow("stopped: budget");
+    expect(calls).toBe(0);
+  });
+  it("skips blank lines instead of counting them as torn", async () => {
+    const dir = await stateDir();
+    await writeFile(join(dir, "spend.jsonl"), `\n${JSON.stringify(entry(0.1))}\n  \n\n${JSON.stringify(entry(0.2))}\n\n`);
+    const torn: number[] = [];
+    expect(await nightSpentUsd(dir, (count) => { torn.push(count); }, 0.5)).toBeCloseTo(0.3);
+    expect(torn).toEqual([]);
   });
   it("rejects a call that would cross the cap", async () => {
     const dir = await stateDir();

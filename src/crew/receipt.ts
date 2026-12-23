@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { FileDurableRunStore, type DurableRunRecord, type DurableRunStatus } from "@future-agi/omega-core";
 import { join } from "node:path";
 import { STAGES, type Stage } from "./stage-names.js";
-import { stageSucceeded } from "./stage-success.js";
+import { stageSucceeded, stoppedForBudget } from "./stage-success.js";
 
 export interface ReceiptRow {
   item: string;
@@ -21,7 +21,8 @@ export function buildReceipt(records: readonly DurableRunRecord[]): ReceiptRow[]
     const storedAttempt = typeof record?.metadata?.attempt === "number" ? record.metadata.attempt : 1;
     const retryPending = !!record && !record.metadata?.gaveUp && (record.status === "failed" || record.status === "succeeded" && !stageSucceeded(record)) && storedAttempt < 3;
     const attempt = retryPending ? storedAttempt + 1 : storedAttempt;
-    const status = record?.error?.startsWith("stopped: budget") && (record.status === "cancelled" || record.status === "failed") ? "stopped: budget" : record?.metadata?.gaveUp ? "gave up" : retryPending ? "retry pending" : record && stageSucceeded(record) ? "done-skipped" : record ? receiptStatus(record.status) : "pending";
+    const paused = record?.metadata?.pausedRetry === true && record.metadata?.pauseConsumed !== true;
+    const status = record && stoppedForBudget(record) ? "stopped: budget" : paused ? "retry pending (paused)" : record?.metadata?.gaveUp ? "gave up" : retryPending ? "retry pending" : record && stageSucceeded(record) ? "done-skipped" : record ? receiptStatus(record.status) : "pending";
     const startedAt = record?.startedAt ?? record?.createdAt;
     const savedMs = status === "done-skipped" && record?.endedAt && startedAt
       && stageSucceeded(record) ? Date.parse(record.endedAt) - Date.parse(startedAt) : 0;
@@ -41,7 +42,7 @@ export function formatReceipt(rows: readonly ReceiptRow[]): string {
   const lines = ["item | step | status | checkpoint | time saved"];
   for (const row of rows) lines.push(`${row.item} | ${row.stage} attempt ${row.attempt} | ${row.status} | ${row.checkpoint} | ${row.savedMs / 1000}s`);
   const count = (status: string) => rows.filter((row) => row.status === status).length;
-  lines.push(`resume receipt: done-skipped ${count("done-skipped")}, resumed ${count("resumed")}, pending ${count("pending")}, retry pending ${count("retry pending")}, gave up ${count("gave up")}, stopped: budget ${count("stopped: budget")}, time saved ${rows.reduce((total, row) => total + row.savedMs, 0) / 1000}s`);
+  lines.push(`resume receipt: done-skipped ${count("done-skipped")}, resumed ${count("resumed")}, pending ${count("pending")}, retry pending ${count("retry pending") + count("retry pending (paused)")}, gave up ${count("gave up")}, stopped: budget ${count("stopped: budget")}, time saved ${rows.reduce((total, row) => total + row.savedMs, 0) / 1000}s`);
   return lines.join("\n");
 }
 

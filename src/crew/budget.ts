@@ -1,7 +1,10 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ModelProvider, OmegaSpendAttemptSettlement } from "@future-agi/omega-core";
-import type { NightshiftConfig } from "../config.js";
+import {
+  createRunCappedModelProvider, createSpendBudgetedModelProvider, createSpendBudgetLedger, OmegaSpendBudgetExceededError,
+  type ModelProvider, type ModelRequest, type ModelStreamEvent, type OmegaSpendAttemptSettlement,
+} from "@future-agi/omega-core";
+import { ConfigLoadError, type NightshiftConfig } from "../config.js";
 
 const warnedDirs = new Set<string>();
 
@@ -21,8 +24,7 @@ async function readEntries(stateDir: string, onTorn?: (count: number) => void | 
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
-  const lines = text.split("\n");
-  if (lines.at(-1) === "") lines.pop();
+  const lines = text.split("\n").filter((line) => line.trim() !== "");
   let torn = 0;
   const entries = lines.flatMap((line) => {
     try { return [JSON.parse(line) as SpendEntry]; }
@@ -63,17 +65,62 @@ export async function assertCallBudget(stateDir: string, cfg: Pick<NightshiftCon
   if (overBudget(await nightSpentUsd(stateDir, onTorn, cfg.maxCallUsd), cfg)) throw new Error("stopped: budget");
 }
 
+/** Spend ledgers for a paid provider: the night's (seeded from spend.jsonl, appends to it) and a per-call cap. */
+export interface SpendMeter {
+  onSettle: (settlement: OmegaSpendAttemptSettlement) => Promise<void>;
+  onConfigError?: (error: ConfigLoadError) => void;
+}
+
 export function guardModelProvider(
   provider: ModelProvider,
   stateDir: string,
   cfg: Pick<NightshiftConfig, "budgetUsd" | "maxCallUsd">,
   onTorn?: (count: number) => void | Promise<void>,
+  meter?: SpendMeter,
 ): ModelProvider {
+  // Built for each call, so the night ledger starts from all spend so far, tools and Tirion included.
+  const forCall = async (): Promise<ModelProvider> => {
+    const usd = await nightSpentUsd(stateDir, onTorn, cfg.maxCallUsd);
+    if (overBudget(usd, cfg)) throw new Error("stopped: budget");
+    if (!meter) return provider;
+    const night = createSpendBudgetedModelProvider(provider, createSpendBudgetLedger({
+      policy: { maxRunUsd: cfg.budgetUsd, mode: "block" },
+      initialSpend: { inputTokens: 0, outputTokens: 0, totalTokens: 0, usd },
+      onSettle: meter.onSettle,
+    }));
+    return createRunCappedModelProvider(night, createSpendBudgetLedger({ policy: { maxRunUsd: cfg.maxCallUsd, mode: "block" } }));
+  };
+  const refusal = (error: unknown): unknown => {
+    if (!(error instanceof OmegaSpendBudgetExceededError)) return error;
+    if (error.dimension === "usd" || error.dimension === "tokens") return new Error(`stopped: budget (${error.message})`);
+    const configError = new ConfigLoadError(error.message);
+    meter?.onConfigError?.(configError);
+    return configError;
+  };
+  // Listed one by one, never spread: the physical-map and spend-binding symbols could reach around the guard.
   return {
-    ...provider,
-    generate: async (request) => {
-      await assertCallBudget(stateDir, cfg, onTorn);
-      return provider.generate(request);
+    id: provider.id,
+    supports: provider.supports,
+    toolResultMedia: provider.toolResultMedia,
+    honorsMaxOutputTokens: provider.honorsMaxOutputTokens,
+    capabilities: provider.capabilities,
+    limits: provider.limits,
+    route: provider.route,
+    requestModel: provider.requestModel,
+    hardBudget: provider.hardBudget,
+    billing: provider.billing,
+    cacheWriteTtl: provider.cacheWriteTtl,
+    billingSource: provider.billingSource,
+    keepsTurnHints: provider.keepsTurnHints,
+    smokeContract: provider.smokeContract,
+    countTokens: provider.countTokens?.bind(provider),
+    generate: async (request: ModelRequest) => {
+      try { return await (await forCall()).generate(request); }
+      catch (error) { throw refusal(error); }
+    },
+    stream: provider.stream && async function* (request: ModelRequest): AsyncIterable<ModelStreamEvent> {
+      try { yield* (await forCall()).stream!(request); }
+      catch (error) { throw refusal(error); }
     },
   };
 }
