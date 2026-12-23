@@ -126,3 +126,10 @@ Template:
   - `childEnv()` must be used for the jest, tirion and gh calls when Phase 3 adds them.
   - The suite hits its 5 s test limits when two runs share this Mac (19 timeouts, no wrong results). Run it alone, and expect the same if it runs during the night.
 - Next session should: apply the reviewers' fixes, then Phase 3. Tirion needs a working provider after Dec 23.
+
+## 2026-12-23 16:20 IST, Phase 3, partial (paused for the Claude plan limit until 18:50 IST)
+- Did: `9309290` 2b-R (reviewers' fixes), `564e47b` prompt 1 (Sonar client), `6f93475` test split (about 30 s a run instead of 70), `5c861d5` prompt 3 (Tirion wrapper), `eb41d58` prompt 3b (sonarjs and `/review` checks). No stage uses the wrapper or the checks yet; all stages still log "not built".
+- Decisions: `/api/issues/search` needs `componentKeys` (`components` gives HTTP 400). `usage.turn` covers only a call's last prompt, so the wrapper charges from `usage.session`. `nightshift.yml` has `tirionUntil: 2026-12-24T00:00+05:30`: no Tirion call can start after that until the user changes it.
+- Numbers: 258 tests, 3 clean runs on `eb41d58`. Real calls that worked: Sonar measures and issues, one Tirion edit, one `/review` that caught a planted bug.
+- Problem: the Mac went to sleep during a test run; a timed-out test then started a scripted run in this repo and left `runs/state/{crew.lock,start-time}` and `runs/2026-12-23/`. The test is fixed (in `eb41d58`). The files are still there, waiting for the user's yes: **move them out of `runs/` before any real run**, or it counts its hours from 16:11 on Dec 23.
+- Next session should: prompt 2 (Scout, with the new handoffs, the skip list and the ciWait stage), then 4a, 4b, 5, then the three reviewers. Long commands need `caffeinate -i` on this Mac.
