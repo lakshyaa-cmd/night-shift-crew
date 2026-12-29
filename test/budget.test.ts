@@ -6,7 +6,7 @@ import { ModelProviderHttpError, OmegaSpendBudgetExceededError, type ModelProvid
 import { ConfigLoadError } from "../src/config.js";
 import { exitCodeFor } from "../src/main.js";
 import { functionModel } from "@future-agi/omega-core/testing";
-import { appendSpend, appendUnpricedSpend, guardModelProvider, permanentModelError, modelSpendHook, nightSpentUsd, overBudget, assertCallBudget } from "../src/crew/budget.js";
+import { appendSpend, appendUnpricedSpend, guardModelProvider, incompleteAnswer, MODEL_OUTPUT_TOKENS, permanentModelError, modelSpendHook, nightSpentUsd, overBudget, assertCallBudget } from "../src/crew/budget.js";
 
 const dirs: string[] = [];
 async function stateDir(): Promise<string> {
@@ -195,4 +195,46 @@ it("turns a missing model into a config error that names it", async () => {
   await expect(provider.generate(request)).rejects.toThrow("model unavailable: Model provider google:gemini-2.5-flash failed: 404 gone");
   expect(errors).toHaveLength(1);
   expect(exitCodeFor(errors[0])).toBe(2);
+});
+
+describe("output room per call", () => {
+  const paidProvider = (generate: ModelProvider["generate"]): ModelProvider => ({
+    id: "google:gemini-3.5-flash-lite", supports: ["text"], honorsMaxOutputTokens: true, billing: "paid",
+    hardBudget: { estimateInputTokens: () => 1000 }, generate,
+  } as ModelProvider);
+  const request = { messages: [{ role: "user", content: "hi" }], tools: [], agent: { id: "test" } } as unknown as ModelRequest;
+  const meter = { onSettle: async () => {} };
+
+  it("asks for room for a whole test file, not Omega's 1024-token default", async () => {
+    const caps: number[] = [];
+    const guarded = guardModelProvider(paidProvider(async (call) => {
+      caps.push(call.maxOutputTokens!);
+      return { content: "ok", usage: { inputTokens: 1000, outputTokens: 2000, totalTokens: 3000 } };
+    }), await stateDir(), { budgetUsd: 5, maxCallUsd: 0.5 }, undefined, meter);
+    await expect(guarded.generate(request)).resolves.toMatchObject({ content: "ok" });
+    expect(caps).toEqual([MODEL_OUTPUT_TOKENS]);
+  });
+
+  it("tries a cut-off answer once more at once, with twice the room", async () => {
+    const caps: number[] = [];
+    const guarded = guardModelProvider(paidProvider(async (call) => {
+      caps.push(call.maxOutputTokens!);
+      if (caps.length === 1) throw new Error("Model provider google:gemini-3.5-flash-lite stream ended before a finish_reason or [DONE] (chat.completions): the answer is incomplete.");
+      return { content: "ok", usage: { inputTokens: 1000, outputTokens: 10, totalTokens: 1010 } };
+    }), await stateDir(), { budgetUsd: 5, maxCallUsd: 0.5 }, undefined, meter);
+    await expect(guarded.generate(request)).resolves.toMatchObject({ content: "ok" });
+    expect(caps).toEqual([MODEL_OUTPUT_TOKENS, MODEL_OUTPUT_TOKENS * 2]);
+  });
+
+  it("gives up after the second cut-off answer", async () => {
+    let calls = 0;
+    const guarded = guardModelProvider(paidProvider(async () => { calls += 1; throw new Error("stream ended before a finish_reason"); }), await stateDir(), { budgetUsd: 5, maxCallUsd: 0.5 }, undefined, meter);
+    await expect(guarded.generate(request)).rejects.toThrow("stream ended before a finish_reason");
+    expect(calls).toBe(2);
+  });
+
+  it("knows a cut-off answer from other errors", () => {
+    expect(incompleteAnswer(new Error("Provider reported 1043 output tokens after accepting a maxOutputTokens cap of 1024."))).toBe(true);
+    expect(incompleteAnswer(new Error("Model provider x failed: 500"))).toBe(false);
+  });
 });
