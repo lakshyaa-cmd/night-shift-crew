@@ -21,7 +21,7 @@ flowchart LR
   T -- Jest x3 --> Repo[(target repo)]
   SA -- one planted bug at a time --> Repo
   TM -- git worktree at each past fix --> Repo
-  R --> Out[/morning-report.md/]
+  R --> Out[/morning-report.md + dashboard.html + voice summary/]
   Store[(durable run store, runs/state)] --- item
   classDef todo stroke-dasharray: 5 5,color:#888
   class F,G todo
@@ -34,6 +34,7 @@ Each stage is an Omega agent with one tool, and each stage of each item is its o
 3. **Saboteur** parses the source file with the TypeScript compiler and plants one small bug at a time: `<` to `<=`, `===` to `!==`, `&&` to `||`, `+` to `-`, a number plus one, `true` to `false`, or a negated `if`. A planted bug is *caught* if a test fails, or if the tests hang on it for 2 minutes (as mutation testing tools count it). Bugs that stop the file compiling are counted apart. The original file is always written back, also on Ctrl-C, and checked with `git diff`.
 4. **Bug Time Machine** finds the commits to this file whose message says "fix" or "bug" (a heuristic, so a "fix typo" commit counts too, and history from before a rename is missed). For each one it checks out the commit before the fix and the fix itself in a temporary git worktree, copies in the new tests, and runs them. A past bug counts as caught only if a test fails before the fix and passes after it.
 5. **Reporter** adds the item to `runs/<date>/morning-report.md`: what went wrong first, then suspected bugs, then the totals and a row per file. A file whose stage gave up still gets its line, with the reason. When an item stops before the Reporter, even at Scout, the crew writes the report itself at the end of the night, from a local template with no model. Each stage reads its input from its own durable run, never from the model's copy of it, so a model can't change a file name or a score on the way.
+   Next to the report it writes `dashboard.html`, one self-contained page with the night's numbers, the suspected bugs, a coverage bar per file and the timeline, and `spoken-summary.txt`, the same news in a few sentences. At the end of the night on a Mac it also records that summary as `voice-summary.m4a` with the built-in `say` voice, free and offline, and the page plays it. In any browser the page's **Read it to me** button reads the summary aloud. `npm run dashboard -- runs/<date> --open` rebuilds the page and the voice for any night, with no model.
 
 ## Metrics
 | Metric | What it tells you |

@@ -20,6 +20,7 @@ import { appendSpend, assertCallBudget, guardModelProvider, modelSpendHook, nigh
 import { stageError, stageStatus, stageSucceeded, stoppedForBudget } from "./stage-success.js";
 import { defaultGitDependencies, nightItemId, prepareItem, removeStaleIndexLock, type GitDependencies } from "./git.js";
 import { buildStageWork, type WorkContext } from "../work/stage-work.js";
+import { macSay } from "../work/dashboard.js";
 import { writeNightReport, type ItemResult } from "../work/report.js";
 export { stageSucceeded } from "./stage-success.js";
 
@@ -486,7 +487,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   };
   if (realRun && stageWork.report) finalReport = async () => {
     const stopped = await stoppedItems(await store.list(), stateDir);
-    await writeNightReport(runDir, stopped);
+    await writeNightReport(runDir, stopped, macSay);
     if (stopped.length) await appendTimelineEvent(runDir, { agent: "report", step: "report", note: `morning report written without a model; ${stopped.length} item(s) stopped before their report` }, now);
   };
   const stageInputs = new Map<string, string>();

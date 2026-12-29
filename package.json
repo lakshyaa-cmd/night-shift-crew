@@ -12,7 +12,8 @@
     "crew": "tsx src/main.ts",
     "crew:dry": "tsx src/main.ts --dry-run",
     "night": "nohup caffeinate -dimsu sh scripts/night.sh >> runs/night.out 2>&1",
-    "eval": "tsx src/eval.ts"
+    "eval": "tsx src/eval.ts",
+    "dashboard": "tsx src/dashboard.ts"
   },
   "dependencies": {
     "@future-agi/omega-core": "^1.7.0",

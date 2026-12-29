@@ -7,3 +7,4 @@ runs/state/
 runs/night.out
 runs/skip-memory.json
 !.env.example
+runs/*/voice-summary.*

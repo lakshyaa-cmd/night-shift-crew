@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { writeDashboard, type Speak } from "./dashboard.js";
 
 /** One work item's numbers, as the report stage saw them. */
 export interface ItemResult {
@@ -76,19 +77,24 @@ export function formatReport(results: readonly ItemResult[]): string {
 
 /**
  * Writes the morning report with no model, from results.jsonl and a line for each item that stopped
- * before the report stage could save one. Nothing is added to results.jsonl.
+ * before the report stage could save one, then the dashboard; with `speak`, the spoken summary as audio too.
+ * Nothing is added to results.jsonl.
  */
-export async function writeNightReport(runDir: string, stopped: readonly ItemResult[]): Promise<string> {
+export async function writeNightReport(runDir: string, stopped: readonly ItemResult[], speak?: Speak): Promise<string> {
   const saved = await readItemResults(runDir);
   const missing = stopped.filter((result) => !saved.some((line) => line.item === result.item));
+  const results = [...saved, ...missing];
   const path = join(runDir, "morning-report.md");
   await mkdir(runDir, { recursive: true });
-  await writeFile(path, formatReport([...saved, ...missing]));
+  await writeFile(path, formatReport(results));
+  await writeDashboard(runDir, results, speak);
   return path;
 }
 
 export async function writeReport(runDir: string, result: ItemResult): Promise<string> {
   const path = join(runDir, "morning-report.md");
-  await writeFile(path, formatReport(await saveItemResult(runDir, result)));
+  const results = await saveItemResult(runDir, result);
+  await writeFile(path, formatReport(results));
+  await writeDashboard(runDir, results);
   return path;
 }
