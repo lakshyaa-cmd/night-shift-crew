@@ -15,6 +15,8 @@ export interface NightshiftConfig {
   model: string;
   ruleAllowlist: string[];
   sabotageMutants: number;
+  /** Where the Scout reads per-file coverage: SonarQube Cloud (default), or one local Jest coverage run of the target. */
+  coverageSource?: "sonar" | "jest";
   tirionProvider: string;
   tirionModel: string;
   /** ISO time with offset; no Tirion call runs after it. */
@@ -60,6 +62,11 @@ export function validateConfig(value: unknown): NightshiftConfig {
   const maxCallUsd = numberField("maxCallUsd");
   if (maxCallUsd >= budgetUsd) throw new ConfigLoadError("nightshift.yml: maxCallUsd must be less than budgetUsd");
 
+  const coverageSource = config.coverageSource;
+  if (coverageSource !== undefined && coverageSource !== "sonar" && coverageSource !== "jest") {
+    throw new ConfigLoadError("nightshift.yml: field coverageSource must be sonar or jest");
+  }
+
   const tirionUntil = stringField("tirionUntil");
   if (!isIsoWithOffset(tirionUntil)) throw new ConfigLoadError("nightshift.yml: field tirionUntil must be an ISO time with an offset");
 
@@ -74,6 +81,7 @@ export function validateConfig(value: unknown): NightshiftConfig {
     model: stringField("model"),
     ruleAllowlist,
     sabotageMutants: numberField("sabotageMutants"),
+    ...(coverageSource === undefined ? {} : { coverageSource }),
     tirionProvider: stringField("tirionProvider"),
     tirionModel: stringField("tirionModel"),
     tirionUntil,
@@ -102,10 +110,18 @@ export function assertTargetRepo(path: string): void {
   if (!isDirectory) throw new ConfigLoadError(`Target repository has no .git directory: ${path}`);
 }
 
+/** True for a model on Anthropic's own API (`claude:` or `anthropic:`). */
+export function isClaudeModel(model: string): boolean {
+  return model.startsWith("claude:") || model.startsWith("anthropic:");
+}
+
 export function validateSetup(config: NightshiftConfig, startTimePath = "runs/state/start-time"): void {
   assertModelPriced(config.model);
   if (config.model.startsWith("google:") && !process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY) {
     throw new ConfigLoadError("missing GEMINI_API_KEY or GOOGLE_API_KEY for configured Google model");
+  }
+  if (isClaudeModel(config.model) && !process.env.ANTHROPIC_API_KEY?.trim()) {
+    throw new ConfigLoadError("missing ANTHROPIC_API_KEY for configured Claude model");
   }
   assertTargetRepo(config.targetRepoPath);
   if (existsSync(startTimePath)) {

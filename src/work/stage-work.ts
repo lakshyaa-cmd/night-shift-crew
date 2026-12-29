@@ -10,6 +10,7 @@ import type { Handoff, StageResult, StageWork } from "../crew/stages.js";
 import { createSonarClient, sonarProjectKey, type FileMeasures } from "../sonar/client.js";
 
 import { runJest as defaultRunJest, type RunJest } from "./jest.js";
+import { jestFileMeasures } from "./jest-coverage.js";
 import { writeReport, type ItemResult } from "./report.js";
 import { runSabotage, type SabotageReport } from "./sabotage.js";
 import { pickFile } from "./scout.js";
@@ -61,7 +62,9 @@ function needTests(handoff: Handoff, stage: Stage): TestOutput {
 /** The stages that do real work: Scout, Tester, Saboteur, Time Machine and Reporter. Fixer and Gatekeeper are not built. */
 export function buildStageWork(ctx: WorkContext): Partial<Record<Stage, StageWork>> {
   const runJest = ctx.runJest ?? defaultRunJest;
-  const fileMeasures = ctx.fileMeasures ?? (() => createSonarClient().getFileMeasures(sonarProjectKey(ctx.config.targetRepoSlug)));
+  const fileMeasures = ctx.fileMeasures ?? (ctx.config.coverageSource === "jest"
+    ? () => jestFileMeasures(ctx.target, join(ctx.stateDir, "coverage.json"))
+    : () => createSonarClient().getFileMeasures(sonarProjectKey(ctx.config.targetRepoSlug)));
   return {
     scout: async (handoff): Promise<StageResult> => {
       const file = await pickFile(join(ctx.stateDir, "scouted.json"), handoff.item, await fileMeasures());

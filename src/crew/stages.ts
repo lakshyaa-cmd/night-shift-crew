@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { dirname, join, resolve } from "node:path";
-import { assertModelPriced, assertTargetRepo, type ConfigLoadError, type NightshiftConfig } from "../config.js";
+import { assertModelPriced, assertTargetRepo, isClaudeModel, type ConfigLoadError, type NightshiftConfig } from "../config.js";
 import { publishRunLog } from "../log/publish.js";
 import { appendTimelineEvent, runDirFor, type TimelineEvent } from "../log/timeline.js";
 import { childEnv } from "./child-env.js";
@@ -188,7 +188,15 @@ interface StageAgentContext {
   stageCostUsd: number;
   /** The handoff of the run each agent is working on, by agent id. The crew sets it before dispatch. */
   inputs: Map<string, string>;
+  /** Thinking effort for stage agents on the real model (Claude only); unset leaves the model's default. */
+  stageEffort?: string;
 }
+
+/**
+ * Claude 5.x models think by default, and Omega gives a request with no effort set only 4096 output tokens, which
+ * thinking can use up before any answer. An explicit effort turns on adaptive thinking with room for the answer.
+ */
+export const CLAUDE_EFFORT = { writer: "medium", stage: "low" } as const;
 
 function createStageAgent(stage: Stage, model: string, ctx: StageAgentContext, localReport = false): OmegaAgent {
     const { delayMs, stageWork, stateDir, now, failStage, stageCostUsd, inputs } = ctx;
@@ -227,6 +235,7 @@ function createStageAgent(stage: Stage, model: string, ctx: StageAgentContext, l
       toolUseBehavior: "stop_on_first_tool",
       // No agent asks another: otherwise Omega offers the writer an ask_agent tool.
       askPolicy: { from: "none" },
+      ...(ctx.stageEffort && model !== LOCAL_REPORT ? { reasoningEffort: ctx.stageEffort } : {}),
     });
 }
 
@@ -438,7 +447,10 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   const [crashRunId, crashId] = (await readFile(crashPath, "utf8").catch(() => "")).split("\n");
   const startupOverBudget = overBudget(await nightSpentUsd(stateDir, logTorn, options.config.maxCallUsd), options.config);
   assertModelPriced(options.config.model);
-  const model = options.config.model === "scripted" ? makeScriptedModel() : createProviderFromModel(options.config.model);
+  const claude = isClaudeModel(options.config.model);
+  // On Claude, no hosted web tools and no server-side context editing: each request is one self-contained job.
+  const model = options.config.model === "scripted" ? makeScriptedModel()
+    : createProviderFromModel(options.config.model, claude ? { providerDefaults: { serverTools: false, contextManagement: false } } : undefined);
   const spendContext = { item: "-", stage: "-" };
   const reportProvider = makeScriptedModel(LOCAL_REPORT);
   const target = resolve(options.config.targetRepoPath);
@@ -494,8 +506,9 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   const agents = createStageAgents(model.id, {
     delayMs: options.config.model === "scripted" ? delayMs : 0, stageWork, stateDir, now,
     failStage: options.failStage, stageCostUsd: options.stageCostUsd ?? 0, inputs: stageInputs,
+    stageEffort: claude ? CLAUDE_EFFORT.stage : undefined,
   });
-  const writer = agent({ id: WRITER, name: "Night Shift writer", model: model.id, instructions: "You write and repair Jest test files in TypeScript. Follow the rules in each request exactly and answer with one ts code block.", tools: [], askPolicy: { from: "none" } });
+  const writer = agent({ id: WRITER, name: "Night Shift writer", model: model.id, instructions: "You write and repair Jest test files in TypeScript. Follow the rules in each request exactly and answer with one ts code block.", tools: [], askPolicy: { from: "none" }, ...(claude ? { reasoningEffort: CLAUDE_EFFORT.writer } : {}) });
   const app = createOmega({ providers: [provider, reportProvider], agents: [...agents, writer], journal: false });
   // Runs inside a stage, so the budget guard counts it against that stage.
   writeText = async (prompt) => {

@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConfigLoadError, loadConfig, validateConfig, validateSetup } from "../src/config.js";
+import { ConfigLoadError, isClaudeModel, loadConfig, validateConfig, validateSetup } from "../src/config.js";
 
 const tempDirs: string[] = [];
 afterEach(async () => { await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true }))); });
@@ -88,6 +88,32 @@ describe("config validation", () => {
     } finally {
       if (previousGemini === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = previousGemini;
       if (previousGoogle === undefined) delete process.env.GOOGLE_API_KEY; else process.env.GOOGLE_API_KEY = previousGoogle;
+    }
+  });
+
+  it("takes an optional coverage source of sonar or jest", () => {
+    expect(validateConfig({ ...validConfig, coverageSource: "jest" }).coverageSource).toBe("jest");
+    expect(validateConfig({ ...validConfig, coverageSource: "sonar" }).coverageSource).toBe("sonar");
+    expect(validateConfig(validConfig)).not.toHaveProperty("coverageSource");
+    expect(() => validateConfig({ ...validConfig, coverageSource: "istanbul" })).toThrow("field coverageSource");
+  });
+
+  it("needs ANTHROPIC_API_KEY for a Claude model", async () => {
+    const root = await mkdtemp(join(tmpdir(), "night-shift-config-"));
+    tempDirs.push(root);
+    const targetRepoPath = join(root, "target");
+    await mkdir(join(targetRepoPath, ".git"), { recursive: true });
+    const config = { ...validConfig, targetRepoPath, model: "claude:claude-sonnet-5-5" };
+    expect(isClaudeModel("claude:claude-sonnet-5-5")).toBe(true);
+    expect(isClaudeModel("anthropic:claude-sonnet-5-5")).toBe(true);
+    expect(isClaudeModel("google:gemini-2.5-flash")).toBe(false);
+    try {
+      vi.stubEnv("ANTHROPIC_API_KEY", "");
+      expect(() => validateSetup(config, join(root, "start-time"))).toThrow("missing ANTHROPIC_API_KEY");
+      vi.stubEnv("ANTHROPIC_API_KEY", "sk-test");
+      expect(() => validateSetup(config, join(root, "start-time"))).not.toThrow();
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 
