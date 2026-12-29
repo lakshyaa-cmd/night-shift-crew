@@ -239,3 +239,83 @@
 2026-12-29T22:11:47+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-24 at baf6f03
 2026-12-29T22:11:50+05:30 | scout | scout | src/locales/zh/hant/parsers/ZHHantRelationWeekdayParser.ts | - | - | - | - | handoff item-24: scout complete; cost $0.00, total $0.90
 2026-12-29T22:12:31+05:30 | test | test | src/locales/zh/hant/parsers/ZHHantRelationWeekdayParser.ts | - | - | - | - | attempt 1/3 of test failed: tests for src/locales/zh/hant/parsers/ZHHantRelationWeekdayParser.ts still fail after 2 repairs: 1 failing, 0 flaky; attempt 2/3 in 60s
+2026-12-29T22:12:31+05:30 | crew | run-log | - | - | - | - | - | run log committed on feat/dashboard, not pushed
+2026-12-29T22:12:31+05:30 | test | test | src/locales/zh/hant/parsers/ZHHantRelationWeekdayParser.ts | - | - | - | - | waiting 60s more before attempt 2/3
+2026-12-29T22:13:31+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-24 at baf6f03
+2026-12-29T22:14:11+05:30 | test | test | src/locales/zh/hant/parsers/ZHHantRelationWeekdayParser.ts | - | 91f9b900446d8db7d8f39ffad13b71317d7f77e4 | - | - | handoff item-24: test complete (attempt 2/3); cost $0.02, total $0.92
+2026-12-29T22:14:36+05:30 | sabotage | sabotage | src/locales/zh/hant/parsers/ZHHantRelationWeekdayParser.ts | - | - | - | - | handoff item-24: sabotage complete; cost $0.00, total $0.92
+2026-12-29T22:14:37+05:30 | fix | fix | src/locales/zh/hant/parsers/ZHHantRelationWeekdayParser.ts | - | - | - | - | fix: not built
+2026-12-29T22:14:37+05:30 | gate | gate | src/locales/zh/hant/parsers/ZHHantRelationWeekdayParser.ts | - | - | - | - | gate: not built
+2026-12-29T22:14:39+05:30 | timeMachine | timeMachine | src/locales/zh/hant/parsers/ZHHantRelationWeekdayParser.ts | - | - | - | - | handoff item-24: timeMachine complete; cost $0.00, total $0.92
+2026-12-29T22:14:46+05:30 | report | report | src/locales/zh/hant/parsers/ZHHantRelationWeekdayParser.ts | - | - | - | - | handoff item-24: report complete; cost $0.00, total $0.92
+2026-12-29T22:14:47+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-25 at baf6f03
+2026-12-29T22:14:58+05:30 | scout | scout | src/locales/zh/hans/parsers/ZHHansRelationWeekdayParser.ts | - | - | - | - | handoff item-25: scout complete; cost $0.00, total $0.92
+2026-12-29T22:15:30+05:30 | test | test | src/locales/zh/hans/parsers/ZHHansRelationWeekdayParser.ts | - | - | - | - | attempt 1/3 of test failed: tests for src/locales/zh/hans/parsers/ZHHansRelationWeekdayParser.ts still fail after 2 repairs: 1 failing, 0 flaky; attempt 2/3 in 60s
+2026-12-29T22:15:30+05:30 | test | test | src/locales/zh/hans/parsers/ZHHansRelationWeekdayParser.ts | - | - | - | - | waiting 60s more before attempt 2/3
+2026-12-29T22:16:30+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-25 at baf6f03
+2026-12-29T22:16:58+05:30 | test | test | src/locales/zh/hans/parsers/ZHHansRelationWeekdayParser.ts | - | 4c56885e2cd23ae7ba4e28fe9075e1c1f930ac0f | - | - | handoff item-25: test complete (attempt 2/3); cost $0.01, total $0.94
+2026-12-29T22:17:24+05:30 | sabotage | sabotage | src/locales/zh/hans/parsers/ZHHansRelationWeekdayParser.ts | - | - | - | - | handoff item-25: sabotage complete; cost $0.00, total $0.94
+2026-12-29T22:17:24+05:30 | fix | fix | src/locales/zh/hans/parsers/ZHHansRelationWeekdayParser.ts | - | - | - | - | fix: not built
+2026-12-29T22:17:25+05:30 | gate | gate | src/locales/zh/hans/parsers/ZHHansRelationWeekdayParser.ts | - | - | - | - | gate: not built
+2026-12-29T22:17:32+05:30 | timeMachine | timeMachine | src/locales/zh/hans/parsers/ZHHansRelationWeekdayParser.ts | - | - | - | - | handoff item-25: timeMachine complete; cost $0.00, total $0.94
+2026-12-29T22:17:36+05:30 | report | report | src/locales/zh/hans/parsers/ZHHansRelationWeekdayParser.ts | - | - | - | - | handoff item-25: report complete; cost $0.00, total $0.94
+2026-12-29T22:17:37+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-26 at baf6f03
+2026-12-29T22:17:39+05:30 | scout | scout | src/locales/uk/constants.ts | - | - | - | - | handoff item-26: scout complete; cost $0.00, total $0.94
+2026-12-29T22:18:14+05:30 | test | test | src/locales/uk/constants.ts | - | - | - | - | attempt 1/3 of test failed: tests for src/locales/uk/constants.ts still fail after 2 repairs: 1 failing, 0 flaky; attempt 2/3 in 60s
+2026-12-29T22:18:14+05:30 | test | test | src/locales/uk/constants.ts | - | - | - | - | waiting 60s more before attempt 2/3
+2026-12-29T22:19:14+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-26 at baf6f03
+2026-12-29T22:19:37+05:30 | test | test | src/locales/uk/constants.ts | - | 702f39bbb12f0186222f1e825e55a036f8d12a69 | - | - | handoff item-26: test complete (attempt 2/3); cost $0.02, total $0.96
+2026-12-29T22:20:06+05:30 | sabotage | sabotage | src/locales/uk/constants.ts | - | - | - | - | handoff item-26: sabotage complete; cost $0.00, total $0.96
+2026-12-29T22:20:06+05:30 | fix | fix | src/locales/uk/constants.ts | - | - | - | - | fix: not built
+2026-12-29T22:20:07+05:30 | gate | gate | src/locales/uk/constants.ts | - | - | - | - | gate: not built
+2026-12-29T22:20:12+05:30 | timeMachine | timeMachine | src/locales/uk/constants.ts | - | - | - | - | handoff item-26: timeMachine complete; cost $0.00, total $0.96
+2026-12-29T22:20:13+05:30 | report | report | src/locales/uk/constants.ts | - | - | - | - | handoff item-26: report complete; cost $0.00, total $0.96
+2026-12-29T22:20:14+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-27 at baf6f03
+2026-12-29T22:20:17+05:30 | scout | scout | src/locales/zh/hans/parsers/ZHHansCasualDateParser.ts | - | - | - | - | handoff item-27: scout complete; cost $0.00, total $0.96
+2026-12-29T22:21:32+05:30 | test | test | src/locales/zh/hans/parsers/ZHHansCasualDateParser.ts | - | b88404a33fc226dbe5f0c83898cb1231fa5dae8d | - | - | handoff item-27: test complete; cost $0.02, total $0.98
+2026-12-29T22:22:03+05:30 | sabotage | sabotage | src/locales/zh/hans/parsers/ZHHansCasualDateParser.ts | - | - | - | - | handoff item-27: sabotage complete; cost $0.00, total $0.98
+2026-12-29T22:22:03+05:30 | fix | fix | src/locales/zh/hans/parsers/ZHHansCasualDateParser.ts | - | - | - | - | fix: not built
+2026-12-29T22:22:03+05:30 | gate | gate | src/locales/zh/hans/parsers/ZHHansCasualDateParser.ts | - | - | - | - | gate: not built
+2026-12-29T22:22:10+05:30 | timeMachine | timeMachine | src/locales/zh/hans/parsers/ZHHansCasualDateParser.ts | - | - | - | - | handoff item-27: timeMachine complete; cost $0.00, total $0.98
+2026-12-29T22:22:15+05:30 | report | report | src/locales/zh/hans/parsers/ZHHansCasualDateParser.ts | - | - | - | - | handoff item-27: report complete; cost $0.00, total $0.99
+2026-12-29T22:22:17+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-28 at baf6f03
+2026-12-29T22:22:18+05:30 | scout | scout | src/locales/it/refiners/ITUnlikelyFormatFilter.ts | - | - | - | - | handoff item-28: scout complete; cost $0.00, total $0.99
+2026-12-29T22:22:44+05:30 | test | test | src/locales/it/refiners/ITUnlikelyFormatFilter.ts | - | - | - | - | attempt 1/3 of test failed: tests for src/locales/it/refiners/ITUnlikelyFormatFilter.ts still fail after 2 repairs: suite does not compile; attempt 2/3 in 60s
+2026-12-29T22:22:44+05:30 | test | test | src/locales/it/refiners/ITUnlikelyFormatFilter.ts | - | - | - | - | waiting 60s more before attempt 2/3
+2026-12-29T22:23:44+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-28 at baf6f03
+2026-12-29T22:24:26+05:30 | test | test | src/locales/it/refiners/ITUnlikelyFormatFilter.ts | - | - | - | - | attempt 2/3 of test failed: tests for src/locales/it/refiners/ITUnlikelyFormatFilter.ts still fail after 2 repairs: suite does not compile; attempt 3/3 in 300s
+2026-12-29T22:24:26+05:30 | test | test | src/locales/it/refiners/ITUnlikelyFormatFilter.ts | - | - | - | - | waiting 300s more before attempt 3/3
+2026-12-29T22:29:26+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-28 at baf6f03
+2026-12-29T22:29:59+05:30 | test | test | src/locales/it/refiners/ITUnlikelyFormatFilter.ts | - | - | - | - | gave up item-28 at test after 3/3 attempts: tests for src/locales/it/refiners/ITUnlikelyFormatFilter.ts still fail after 2 repairs: suite does not compile
+2026-12-29T22:30:02+05:30 | report | report | src/locales/it/refiners/ITUnlikelyFormatFilter.ts | - | - | - | - | handoff item-28: report complete; cost $0.00, total $1.01
+2026-12-29T22:30:03+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-29 at baf6f03
+2026-12-29T22:30:11+05:30 | scout | scout | src/locales/it/refiners/ITMergeRelativeAfterDateRefiner.ts | - | - | - | - | handoff item-29: scout complete; cost $0.00, total $1.01
+2026-12-29T22:30:46+05:30 | test | test | src/locales/it/refiners/ITMergeRelativeAfterDateRefiner.ts | - | 931b27fecd30da28879fe342cf84a728015ef189 | - | - | handoff item-29: test complete; cost $0.00, total $1.01
+2026-12-29T22:30:58+05:30 | sabotage | sabotage | src/locales/it/refiners/ITMergeRelativeAfterDateRefiner.ts | - | - | - | - | handoff item-29: sabotage complete; cost $0.00, total $1.01
+2026-12-29T22:30:58+05:30 | fix | fix | src/locales/it/refiners/ITMergeRelativeAfterDateRefiner.ts | - | - | - | - | fix: not built
+2026-12-29T22:30:58+05:30 | gate | gate | src/locales/it/refiners/ITMergeRelativeAfterDateRefiner.ts | - | - | - | - | gate: not built
+2026-12-29T22:31:07+05:30 | timeMachine | timeMachine | src/locales/it/refiners/ITMergeRelativeAfterDateRefiner.ts | - | - | - | - | handoff item-29: timeMachine complete; cost $0.00, total $1.01
+2026-12-29T22:31:13+05:30 | report | report | src/locales/it/refiners/ITMergeRelativeAfterDateRefiner.ts | - | - | - | - | handoff item-29: report complete; cost $0.00, total $1.01
+2026-12-29T22:31:14+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-30 at baf6f03
+2026-12-29T22:31:24+05:30 | scout | scout | src/locales/fi/constants.ts | - | - | - | - | handoff item-30: scout complete; cost $0.00, total $1.01
+2026-12-29T22:31:34+05:30 | test | test | src/locales/fi/constants.ts | - | - | - | - | attempt 1/3 of test failed: Model provider google:gemini-3.5-flash-lite stream ended before a finish_reason or [DONE] (chat.completions): the answer is incomplete.; attempt 2/3 in 60s
+2026-12-29T22:31:34+05:30 | test | test | src/locales/fi/constants.ts | - | - | - | - | waiting 60s more before attempt 2/3
+2026-12-29T22:32:34+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-30 at baf6f03
+2026-12-29T22:32:48+05:30 | test | test | src/locales/fi/constants.ts | - | - | - | - | attempt 2/3 of test failed: Model provider google:gemini-3.5-flash-lite stream ended before a finish_reason or [DONE] (chat.completions): the answer is incomplete.; attempt 3/3 in 300s
+2026-12-29T22:32:48+05:30 | test | test | src/locales/fi/constants.ts | - | - | - | - | waiting 300s more before attempt 3/3
+2026-12-29T22:37:48+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-30 at baf6f03
+2026-12-29T22:38:22+05:30 | test | test | src/locales/fi/constants.ts | - | d1b9f9af9ca2b4f9e6f0593de33a72497a004706 | - | - | handoff item-30: test complete (attempt 3/3); cost $0.09, total $1.10
+2026-12-29T22:38:44+05:30 | sabotage | sabotage | src/locales/fi/constants.ts | - | - | - | - | handoff item-30: sabotage complete; cost $0.00, total $1.11
+2026-12-29T22:38:44+05:30 | fix | fix | src/locales/fi/constants.ts | - | - | - | - | fix: not built
+2026-12-29T22:38:45+05:30 | gate | gate | src/locales/fi/constants.ts | - | - | - | - | gate: not built
+2026-12-29T22:38:49+05:30 | timeMachine | timeMachine | src/locales/fi/constants.ts | - | - | - | - | handoff item-30: timeMachine complete; cost $0.00, total $1.11
+2026-12-29T22:38:57+05:30 | report | report | src/locales/fi/constants.ts | - | - | - | - | handoff item-30: report complete; cost $0.00, total $1.11
+2026-12-29T22:38:58+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-31 at baf6f03
+2026-12-29T22:38:59+05:30 | scout | scout | src/locales/es/constants.ts | - | - | - | - | handoff item-31: scout complete; cost $0.00, total $1.11
+2026-12-29T22:39:05+05:30 | test | test | src/locales/es/constants.ts | - | - | - | - | attempt 1/3 of test failed: Model provider google:gemini-3.5-flash-lite stream ended before a finish_reason or [DONE] (chat.completions): the answer is incomplete.; attempt 2/3 in 60s
+2026-12-29T22:39:05+05:30 | test | test | src/locales/es/constants.ts | - | - | - | - | waiting 60s more before attempt 2/3
+2026-12-29T22:40:05+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-31 at baf6f03
+2026-12-29T22:40:08+05:30 | test | test | src/locales/es/constants.ts | - | - | - | - | attempt 2/3 of test failed: Model provider google:gemini-3.5-flash-lite stream ended before a finish_reason or [DONE] (chat.completions): the answer is incomplete.; attempt 3/3 in 300s
+2026-12-29T22:40:08+05:30 | test | test | src/locales/es/constants.ts | - | - | - | - | waiting 300s more before attempt 3/3
+2026-12-29T22:45:08+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-31 at baf6f03
+2026-12-29T22:45:35+05:30 | test | test | src/locales/es/constants.ts | - | 5a6b9c48c2c1e7ca4a2389a4a8c50b3908f45e9f | - | - | handoff item-31: test complete (attempt 3/3); cost $0.10, total $1.20

@@ -9,6 +9,7 @@
 - item-16 `src/locales/it/parsers/ITMonthNameMiddleEndianParser.ts`: gave up at test: tests for src/locales/it/parsers/ITMonthNameMiddleEndianParser.ts still fail after 2 repairs: suite does not compile
 - item-18 `src/locales/zh/hant/parsers/ZHHantCasualDateParser.ts`: gave up at test: tests for src/locales/zh/hant/parsers/ZHHantCasualDateParser.ts still fail after 2 repairs: suite does not compile
 - item-22 `src/locales/ru/parsers/RUCasualTimeParser.ts`: gave up at test: tests for src/locales/ru/parsers/RUCasualTimeParser.ts still fail after 2 repairs: suite does not compile
+- item-28 `src/locales/it/refiners/ITUnlikelyFormatFilter.ts`: gave up at test: tests for src/locales/it/refiners/ITUnlikelyFormatFilter.ts still fail after 2 repairs: suite does not compile
 
 ## Needs your attention
 - `src/locales/zh/hant/parsers/ZHHantTimeExpressionParser.ts`: The parser fails to apply the afternoon modifier correctly to the end time in ranges like 下午1點到3點, returning hour 3 instead of 15.
@@ -18,14 +19,15 @@
 - `src/locales/de/parsers/DESpecificTimeExpressionParser.ts`: The parser fails to parse '13 Uhr morgens' yielding zero results instead of handling it as an unexpected or invalid result.
 - `src/locales/it/refiners/ITMergeRelativeFollowByDateRefiner.ts`: ITMergeRelativeFollowByDateRefiner logic fails or incorrectly handles certain inputs causing TypeError or unexpected merging behavior.
 - `src/locales/uk/parsers/UKCasualTimeParser.ts`: "цього ранку" matches `innerPatternString` because it contains "ранку", but it falls through all specific `if` conditions in innerExtract and returns an empty unpopulated component instead of morning.
+- `src/locales/uk/constants.ts`: Typo in ORDINAL_WORD_DICTIONARY key "чотинрнадцятого" instead of "чотирнадцятого".
 
 ## Summary
-- Files with new tests: 15 of 23
-- Tests kept (each passed 3 runs in a row): 65
-- Planted bugs caught (mutation score): 105/222 (47%)
-- Real past bugs the tests would have caught: 3/9
+- Files with new tests: 21 of 30
+- Tests kept (each passed 3 runs in a row): 107
+- Planted bugs caught (mutation score): 144/318 (45%)
+- Real past bugs the tests would have caught: 3/10
 - Flaky tests removed: 0
-- Model spend: $0.90 ($0.06 per tested file)
+- Model spend: $1.11 ($0.05 per tested file)
 
 ## Per file
 | File | Coverage before | New tests alone | Tests | Mutants caught | Past bugs | Cost |
@@ -53,3 +55,10 @@
 | `src/locales/uk/parsers/UKTimeExpressionParser.ts` | 73.3% | 100% | 2 | 11/20 | – | $0.05 |
 | `src/locales/ru/parsers/RUCasualTimeParser.ts` | 80% | – | – | – | – | $0.08 |
 | `src/locales/uk/parsers/UKCasualTimeParser.ts` | 81.6% | 100% | 2 | 13/16 | 0/1 | $0.01 |
+| `src/locales/zh/hant/parsers/ZHHantRelationWeekdayParser.ts` | 82.8% | 86.04% | 6 | 10/18 | – | $0.02 |
+| `src/locales/zh/hans/parsers/ZHHansRelationWeekdayParser.ts` | 83.6% | 86.04% | 5 | 6/19 | – | $0.02 |
+| `src/locales/uk/constants.ts` | 85.5% | 100% | 11 | 4/20 | 0/1 | $0.02 |
+| `src/locales/zh/hans/parsers/ZHHansCasualDateParser.ts` | 94.7% | 92.22% | 5 | 8/13 | – | $0.02 |
+| `src/locales/it/refiners/ITUnlikelyFormatFilter.ts` | 61.1% | – | – | – | – | $0.02 |
+| `src/locales/it/refiners/ITMergeRelativeAfterDateRefiner.ts` | 68.4% | 100% | 4 | 6/6 | – | $0.01 |
+| `src/locales/fi/constants.ts` | 84.4% | 97.56% | 11 | 5/20 | – | $0.10 |
