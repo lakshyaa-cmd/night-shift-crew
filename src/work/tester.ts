@@ -38,8 +38,10 @@ export function extractCode(answer: string): string {
   // Plain string search, not a regex: a model's answer can be long, and a backtracking regex is slow on it.
   const open = answer.indexOf("```");
   const bodyStart = open < 0 ? -1 : answer.indexOf("\n", open);
-  const close = bodyStart < 0 ? -1 : answer.indexOf("```", bodyStart);
-  return `${(close < 0 ? answer : answer.slice(bodyStart + 1, close)).trim()}\n`;
+  if (bodyStart < 0) return `${answer.trim()}\n`;
+  const close = answer.indexOf("```", bodyStart);
+  // A cut-off answer has no closing fence: keep what follows the opening one.
+  return `${answer.slice(bodyStart + 1, close < 0 ? undefined : close).trim()}\n`;
 }
 
 export function suspectedBugs(code: string): string[] {
@@ -99,6 +101,12 @@ async function stableRuns(target: string, testFile: string, runJest: RunJest): P
   return { runs, flaky: [...failedSomewhere].filter((title) => !failedEverywhere.includes(title)), failing: failedEverywhere };
 }
 
+function failureSummary(broken: JestRun | undefined, failing: readonly string[], flaky: readonly string[]): string {
+  if (broken?.timedOut) return "a test hung";
+  if (broken) return "suite does not compile";
+  return `${failing.length} failing, ${flaky.length} flaky`;
+}
+
 /**
  * Has the model write tests for one source file, keeps them only if they pass 3 runs in a row,
  * and sends failures back for repair at most `maxRepairs` times. Writes only the new test file.
@@ -107,6 +115,17 @@ export async function writeTests(target: string, sourceFile: string, write: Writ
   const testFile = testFileFor(sourceFile);
   const path = join(target, testFile);
   await mkdir(dirname(path), { recursive: true });
+  try {
+    return await writeUntilStable(target, sourceFile, testFile, write, runJest, maxRepairs);
+  } catch (error) {
+    // Whatever stopped the loop (failing tests, a model error, the budget), no test file is left behind in the target.
+    await rm(path, { force: true });
+    throw error;
+  }
+}
+
+async function writeUntilStable(target: string, sourceFile: string, testFile: string, write: WriteText, runJest: RunJest, maxRepairs: number): Promise<TesterReport> {
+  const path = join(target, testFile);
   let code = extractCode(await write(await firstPrompt(target, sourceFile, testFile)));
   const flakyAll = new Set<string>();
   for (let round = 0; ; round += 1) {
@@ -118,11 +137,7 @@ export async function writeTests(target: string, sourceFile: string, write: Writ
       const coverage = await runJest(target, [testFile], { coverageFor: sourceFile });
       return { testFile, cases: runs[0]!.passed, rounds: round, flaky: [...flakyAll], suspectedBugs: suspectedBugs(code), lineCoverage: coverage.lineCoverage };
     }
-    if (round >= maxRepairs) {
-      // Never leave a failing test file behind in the target repo.
-      await rm(path, { force: true });
-      throw new Error(`tests for ${sourceFile} still fail after ${maxRepairs} repairs: ${broken ? "suite does not compile" : String(failing.length) + " failing, " + String(flaky.length) + " flaky"}`);
-    }
+    if (round >= maxRepairs) throw new Error(`tests for ${sourceFile} still fail after ${maxRepairs} repairs: ${failureSummary(broken, failing, flaky)}`);
     const failures = broken ? broken.failureMessages : runs.flatMap((run) => run.failureMessages);
     code = extractCode(await write(repairPrompt(code, [...new Set(failures)], flaky)));
   }

@@ -9,7 +9,6 @@ import { STAGES, type Stage } from "../crew/stage-names.js";
 import type { Handoff, StageResult, StageWork } from "../crew/stages.js";
 import { createSonarClient, sonarProjectKey, type FileMeasures } from "../sonar/client.js";
 
-const compileNote = (invalid: number) => (invalid ? ` (${invalid} did not compile)` : "");
 import { runJest as defaultRunJest, type RunJest } from "./jest.js";
 import { writeReport, type ItemResult } from "./report.js";
 import { runSabotage, type SabotageReport } from "./sabotage.js";
@@ -42,6 +41,15 @@ type TimeMachineOutput = TimeMachineReport & { bugsCaught: number; note: string 
 function output<T>(handoff: Handoff, stage: Stage): T | undefined {
   const found = handoff.previous.find((entry) => entry.stage === stage)?.output;
   return found && typeof found === "object" && !("status" in found) ? found as T : undefined;
+}
+
+const compileNote = (invalid: number) => (invalid ? ` (${invalid} did not compile)` : "");
+
+/** Why the item's numbers are missing, for the report's "What went wrong" list. */
+function stoppedFor(handoff: Handoff): Pick<ItemResult, "stoppedFor"> {
+  if (handoff.stopped) return { stoppedFor: "stopped: budget" };
+  if (handoff.failed) return { stoppedFor: `gave up at ${handoff.failed.stage}: ${handoff.failed.error}` };
+  return {};
 }
 
 function needTests(handoff: Handoff, stage: Stage): TestOutput {
@@ -93,7 +101,7 @@ export function buildStageWork(ctx: WorkContext): Partial<Record<Stage, StageWor
         item: handoff.item, file: handoff.file, coverageBefore: scout?.coverage, newTestsCoverage: tests?.lineCoverage,
         cases: tests?.cases, repairRounds: tests?.rounds, flaky: tests?.flaky.length, suspectedBugs: tests?.suspectedBugs,
         mutantsCaught: sabotage?.caught, mutantsTotal: sabotage?.total, pastBugsCaught: past?.caught, pastBugsChecked: past?.checked,
-        costUsd: Math.round(costUsd * 10_000) / 10_000, ...(handoff.stopped ? { stoppedFor: "stopped: budget" } : {}),
+        costUsd: Math.round(costUsd * 10_000) / 10_000, ...stoppedFor(handoff),
       };
       const path = await writeReport(ctx.runDir, result);
       return { report: path, note: `report updated: ${path}` };

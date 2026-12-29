@@ -58,8 +58,14 @@ describe("runJest", () => {
   });
 
   it("reports a run that wrote no result as not run", async () => {
-    expect(await runJest(await fakeTarget("crash"), ["test/a.test.ts"])).toMatchObject({ ran: false, failureMessages: ["jest wrote no result (timeout or crash)"] });
+    expect(await runJest(await fakeTarget("crash"), ["test/a.test.ts"])).toMatchObject({ ran: false, failureMessages: ["jest wrote no result (it crashed)"] });
   });
+});
+
+it("stops a jest run that hangs and says so", async () => {
+  const target = await fakeTarget("pass");
+  await writeFile(join(target, "node_modules/jest/bin/jest.js"), "setTimeout(() => {}, 60_000);\n");
+  expect(await runJest(target, ["test/a.test.ts"], { timeoutMs: 300 })).toMatchObject({ ran: false, timedOut: true, failureMessages: ["jest timed out: a test hung"] });
 });
 
 describe("eval", () => {
@@ -101,6 +107,11 @@ describe("eval", () => {
     const { code, output } = await cli(["--target", target, "--file", "src/a.ts", "--tests", "test/a.test.ts", "--mutants", "2", "--json"], jest);
     expect(code).toBe(0);
     expect(JSON.parse(output)).toMatchObject({ file: "src/a.ts", tests: ["test/a.test.ts"], mutation: { total: 2 } });
+  });
+
+  it("refuses counts that aren't whole numbers", async () => {
+    expect(await cli(["--file", "f", "--tests", "t", "--mutants", "abc"])).toMatchObject({ code: 2 });
+    expect(await cli(["--file", "f", "--tests", "t", "--bugs=-1"])).toMatchObject({ code: 2 });
   });
 
   it("notes a shallow target instead of replaying past bugs", () => {

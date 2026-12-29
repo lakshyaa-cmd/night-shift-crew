@@ -14,13 +14,16 @@ export interface TimeMachineReport { checked: number; caught: number; bugs: Past
 
 const BUG_FIX = /\b(fix|fixes|fixed|bug|bugfix)\b/i;
 
-/** The newest bug-fix commits that changed `sourceFile` (subject matches fix/bug), at most `limit`. */
+/**
+ * The newest bug-fix commits that changed `sourceFile`, at most `limit`. A heuristic: the subject says fix or bug.
+ * A repo's first commit has no "before" to replay, so it is never one.
+ */
 export async function bugFixCommits(target: string, sourceFile: string, limit: number): Promise<{ commit: string; subject: string }[]> {
-  const log = await git(target, ["log", "--no-merges", "--format=%H%x09%s", "--", sourceFile]);
+  const log = await git(target, ["log", "--no-merges", "--format=%H%x09%P%x09%s", "--", sourceFile]);
   return log.split("\n").filter(Boolean).map((line) => {
-    const [commit, ...subject] = line.split("\t");
-    return { commit: commit!, subject: subject.join("\t") };
-  }).filter(({ subject }) => BUG_FIX.test(subject)).slice(0, limit);
+    const [commit, parents, ...subject] = line.split("\t");
+    return { commit: commit!, hasParent: !!parents, subject: subject.join("\t") };
+  }).filter(({ subject, hasParent }) => hasParent && BUG_FIX.test(subject)).slice(0, limit).map(({ commit, subject }) => ({ commit, subject }));
 }
 
 async function runAt(target: string, commit: string, testPaths: string[], runJest: RunJest) {

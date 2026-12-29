@@ -5,9 +5,9 @@ A team of AI agents that works overnight on a real open-source TypeScript repo. 
 The target repo is a fork of [chrono](https://github.com/wanasit/chrono), a natural-language date parser with about 1,200 commits of history.
 
 ## Status
-- **Works:** Scout, Tester, Saboteur, Bug Time Machine and Reporter, on Gemini through [Omega](https://github.com/future-agi/omega). Crash recovery, the resume receipt and the budget guard. `npm run eval` scores any test file with the same metrics, with no model.
+- **Built and tested:** Scout, Tester, Saboteur, Bug Time Machine and Reporter, written for Gemini through [Omega](https://github.com/future-agi/omega) and tested end to end with a stand-in model. Crash recovery, the resume receipt and the budget guard. `npm run eval` scores any test file with the same metrics, with no model.
 - **Not built yet:** Fixer (fix safe SonarQube issues) and Gatekeeper (open one PR and accept it only if the SonarQube quality gate passes). Both report `not built` in the log.
-- **Not done yet:** a full night run on Gemini. The whole loop is covered by tests with a stand-in model; the numbers below are a baseline from chrono's own tests.
+- **Not done yet:** a run on Gemini. No night has used a real model yet, so the only real numbers below are a baseline from chrono's own tests.
 
 ## How it works
 ```mermaid
@@ -30,10 +30,10 @@ flowchart LR
 Each stage is an Omega agent with one tool, and each stage of each item is its own durable run, so a crash or `kill -9` resumes at the interrupted stage without redoing finished ones.
 
 1. **Scout** picks the next source file from SonarQube Cloud: most uncovered lines first, then lowest coverage. A re-run of the same item gets the same file.
-2. **Tester** gives the model the source file and an existing test from the same folder as a style example. It saves the answer as `test/night-shift/<path>.test.ts` and runs it three times. A test that fails every time goes back to the model for repair (twice at most); one that fails only sometimes is flaky and is deleted. The model may fix a wrong test, but must never change an expectation to match the code's output: if the output looks wrong, it deletes the test and writes `// SUSPECTED BUG:` instead, and that line goes to the report. The Tester may only add test files; the crew checks that `src/` is untouched, then commits.
-3. **Saboteur** parses the source file with the TypeScript compiler and plants one small bug at a time: `<` to `<=`, `===` to `!==`, `&&` to `||`, `+` to `-`, a number plus one, `true` to `false`, or a negated `if`. A planted bug is *caught* if a test fails. Bugs that stop the file compiling are counted apart. The original file is always written back and checked with `git diff`.
-4. **Bug Time Machine** finds the commits whose message says they fixed a bug in this file. For each one it checks out the commit before the fix and the fix itself in a temporary git worktree, copies in the new tests, and runs them. A past bug counts as caught only if a test fails before the fix and passes after it.
-5. **Reporter** adds the item to `runs/<date>/morning-report.md`: what went wrong first, then suspected bugs, then the totals and a row per file.
+2. **Tester** gives the model the source file and an existing test from the same folder as a style example. It saves the answer as `test/night-shift/<path>.test.ts` and runs it three times. Failures go back to the model for repair (twice at most), and a test that fails only sometimes is marked flaky, with the model asked to delete it. The file is kept only if all of it passes three runs in a row; otherwise it is deleted. The model may fix a wrong test, but must never change an expectation to match the code's output: if the output looks wrong, it deletes the test and writes `// SUSPECTED BUG:` instead, and that line goes to the report. The Tester may only add test files; the crew checks that `src/` is untouched, then commits.
+3. **Saboteur** parses the source file with the TypeScript compiler and plants one small bug at a time: `<` to `<=`, `===` to `!==`, `&&` to `||`, `+` to `-`, a number plus one, `true` to `false`, or a negated `if`. A planted bug is *caught* if a test fails, or if the tests hang on it for 2 minutes (as mutation testing tools count it). Bugs that stop the file compiling are counted apart. The original file is always written back, also on Ctrl-C, and checked with `git diff`.
+4. **Bug Time Machine** finds the commits to this file whose message says "fix" or "bug" (a heuristic, so a "fix typo" commit counts too, and history from before a rename is missed). For each one it checks out the commit before the fix and the fix itself in a temporary git worktree, copies in the new tests, and runs them. A past bug counts as caught only if a test fails before the fix and passes after it.
+5. **Reporter** adds the item to `runs/<date>/morning-report.md`: what went wrong first, then suspected bugs, then the totals and a row per file. A file whose stage gave up still gets its line, with the reason. Each stage reads its input from its own durable run, never from the model's copy of it, so a model can't change a file name or a score on the way.
 
 ## Metrics
 | Metric | What it tells you |
@@ -44,7 +44,7 @@ Each stage is an Omega agent with one tool, and each stage of each item is its o
 | Past bugs caught | Real bug fixes from the repo's history that the tests would have caught. |
 | Cost | Model spend per file, from the spend ledger. |
 
-**Baseline: chrono's own tests** (`npm run eval`, Dec 29, 2026; 20 planted bugs and up to 5 past fixes per file):
+**Baseline: chrono's own tests** (`npm run eval`, Dec 29, 2026; 20 planted bugs and up to 5 past fixes per file, the same counts a night uses):
 
 | File | Tests | Line coverage | Mutation score | Past bugs caught |
 |---|---|---|---|---|

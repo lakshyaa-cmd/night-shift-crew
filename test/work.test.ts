@@ -1,10 +1,10 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseJestJson, type JestRun, type RunJest } from "../src/work/jest.js";
 import { applyMutant, findMutants, pickMutants } from "../src/work/mutants.js";
 import { formatReport, saveItemResult, type ItemResult } from "../src/work/report.js";
-import { runSabotage } from "../src/work/sabotage.js";
+import { MUTANT_TIMEOUT_MS, runSabotage } from "../src/work/sabotage.js";
 import { pickFile, rankCandidates } from "../src/work/scout.js";
 import { extractCode, suspectedBugs, testFileFor, writeTests } from "../src/work/tester.js";
 import { bugFixCommits, runTimeMachine } from "../src/work/time-machine.js";
@@ -80,6 +80,36 @@ describe("runSabotage", () => {
     expect(report).toMatchObject({ total: 2, caught: 1, invalid: 1, score: 0.5, usefulTests: ["f picks"] });
     expect(report.mutants.map((mutant) => mutant.outcome)).toEqual(["caught", "survived", "invalid"]);
     expect(restored).toBe(original);
+  });
+
+  it("counts a planted bug the tests hang on as caught, with a time limit on each run", async () => {
+    const target = await tempDir();
+    await mkdir(join(target, "src"), { recursive: true });
+    await writeFile(join(target, "src/f.ts"), "export const x = 1 + 2;\n");
+    const limits: (number | undefined)[] = [];
+    const hung: RunJest = async (_dir, _paths, options) => { limits.push(options?.timeoutMs); return run({ ran: false, timedOut: true }); };
+    const report = await runSabotage(target, "src/f.ts", ["t"], 1, hung);
+    expect(report).toMatchObject({ total: 1, caught: 1, invalid: 0, score: 1, mutants: [{ outcome: "timed out" }] });
+    expect(limits).toEqual([MUTANT_TIMEOUT_MS]);
+  });
+
+  it("puts the file back on Ctrl-C while a bug is planted, and stops listening once done", async () => {
+    const target = await tempDir();
+    await mkdir(join(target, "src"), { recursive: true });
+    await writeFile(join(target, "src/f.ts"), "export const x = 1 + 2;\n");
+    const before = process.listenerCount("SIGINT");
+    const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+    let planted = "";
+    await runSabotage(target, "src/f.ts", ["t"], 1, async () => {
+      planted = await readFile(join(target, "src/f.ts"), "utf8");
+      process.emit("SIGINT", "SIGINT");
+      return run();
+    });
+    expect(planted).not.toBe("export const x = 1 + 2;\n");
+    expect(exit).toHaveBeenCalledWith(130);
+    expect(await readFile(join(target, "src/f.ts"), "utf8")).toBe("export const x = 1 + 2;\n");
+    expect(process.listenerCount("SIGINT")).toBe(before);
+    exit.mockRestore();
   });
 
   it("restores the file even when a test run throws", async () => {
@@ -173,6 +203,23 @@ describe("tester", () => {
     await expect(writeTests(target, "src/a.ts", async () => "```ts\ndraft\n```", fakeJest, 1)).rejects.toThrow("0 failing, 1 flaky");
     await expect(readFile(join(target, "test/night-shift/a.test.ts"))).rejects.toMatchObject({ code: "ENOENT" });
   });
+
+  it("leaves no test file behind when the model call fails during a repair", async () => {
+    const target = await sourceRepo();
+    let calls = 0;
+    const write = async () => { if (calls++ === 0) return "```ts\ndraft\n```"; throw new Error("stopped: budget"); };
+    await expect(writeTests(target, "src/a.ts", write, async () => run({ failed: 1, failedTitles: ["a"] }))).rejects.toThrow("stopped: budget");
+    await expect(readFile(join(target, "test/night-shift/a.test.ts"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("says a test hung instead of calling the suite broken", async () => {
+    const target = await sourceRepo();
+    await expect(writeTests(target, "src/a.ts", async () => "```ts\ndraft\n```", async () => run({ ran: false, timedOut: true }), 0)).rejects.toThrow("still fail after 0 repairs: a test hung");
+  });
+
+  it("keeps a cut-off answer's code without its opening fence", () => {
+    expect(extractCode("Here:\n```ts\ntest('a', () => {});\n")).toBe("test('a', () => {});\n");
+  });
 });
 
 describe("time machine", () => {
@@ -195,6 +242,18 @@ describe("time machine", () => {
     await writeFile(join(target, "test/night-shift/a.test.ts"), "expects 1\n");
     return target;
   }
+
+  it("never replays a repo's first commit, which has nothing before it", async () => {
+    const target = await tempDir();
+    await execFile("git", ["init", "-b", "main", target]);
+    await mkdir(join(target, "src"), { recursive: true });
+    await writeFile(join(target, "src/a.ts"), "export const a = 0;\n");
+    await execFile("git", ["-C", target, "add", "."]);
+    await commit(target, "fix: first version");
+    await writeFile(join(target, "src/a.ts"), "export const a = 1;\n");
+    await commit(target, "fix: a returns 1");
+    expect((await bugFixCommits(target, "src/a.ts", 5)).map((entry) => entry.subject)).toEqual(["fix: a returns 1"]);
+  });
 
   it("finds only bug-fix commits for the file", async () => {
     const target = await history();

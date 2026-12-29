@@ -33,7 +33,7 @@ const PUBLISH_INTERVAL_MS = 30 * 60_000;
 let activeRunId: string | undefined;
 export function currentRunId(): string | undefined { return activeRunId; }
 
-export interface Handoff { item: string; file: string; previous: { stage: Stage; output: unknown }[]; stopped?: "budget"; attempt?: number; series?: number }
+export interface Handoff { item: string; file: string; previous: { stage: Stage; output: unknown }[]; stopped?: "budget"; attempt?: number; series?: number; failed?: { stage: Stage; error: string } }
 export interface ScoutResult { file: string; note: string }
 export interface TestResult { tests: string; note: string }
 export interface SabotageResult { caught: number; total: number; note: string }
@@ -177,15 +177,30 @@ function makeScriptedModel(id = "scripted") {
   });
 }
 
-function createStageAgent(stage: Stage, model: string, delayMs: number, stageWork: Partial<Record<Stage, StageWork>>, stateDir: string, now: () => Date, failStage?: CrewOptions["failStage"], stageCostUsd = 0, localReport = false): OmegaAgent {
+interface StageAgentContext {
+  delayMs: number;
+  stageWork: Partial<Record<Stage, StageWork>>;
+  stateDir: string;
+  now: () => Date;
+  failStage?: CrewOptions["failStage"];
+  stageCostUsd: number;
+  /** The handoff of the run each agent is working on, by agent id. The crew sets it before dispatch. */
+  inputs: Map<string, string>;
+}
+
+function createStageAgent(stage: Stage, model: string, ctx: StageAgentContext, localReport = false): OmegaAgent {
+    const { delayMs, stageWork, stateDir, now, failStage, stageCostUsd, inputs } = ctx;
+    const id = localReport ? "night-shift-report-local" : `night-shift-${stage}`;
     const stageTool = tool({
       name: `${stage}_work`,
       description: `Perform ${stage} and return its result as JSON.`,
       inputSchema: { handoff: "string" },
       // A thrown error would go back to the model, which calls the tool again (and pays again) up to its turn limit.
       // So a failure is a normal result with status "failed": the stage ends at once and the crew retries it.
+      // The handoff comes from the durable run's own input, not from the model's copy of it: a model can
+      // change a file name or a score while copying. The model's argument is only a fallback.
       execute: async ({ handoff }: { handoff: string }) => {
-        try { return await runStage(handoff); }
+        try { return await runStage(inputs.get(id) ?? handoff); }
         catch (error) { return { status: "failed", error: error instanceof Error ? error.message : String(error) }; }
       },
     });
@@ -201,7 +216,7 @@ function createStageAgent(stage: Stage, model: string, delayMs: number, stageWor
       return (await stageWork[stage]?.(data) ?? { status: "not built" }) as unknown as JsonObject;
     };
     return agent({
-      id: localReport ? "night-shift-report-local" : `night-shift-${stage}`,
+      id,
       name: localReport ? "Night Shift report-local" : `Night Shift ${stage}`,
       instructions: `You are the ${stage} stage. Call your one tool exactly once with the supplied handoff, then answer with its JSON result.`,
       model,
@@ -213,11 +228,11 @@ function createStageAgent(stage: Stage, model: string, delayMs: number, stageWor
     });
 }
 
-function createStageAgents(model: string, delayMs: number, stageWork: Partial<Record<Stage, StageWork>>, stateDir: string, now: () => Date, failStage?: CrewOptions["failStage"], stageCostUsd = 0): OmegaAgent[] {
+function createStageAgents(model: string, ctx: StageAgentContext): OmegaAgent[] {
   return [
     // A stage with no work runs on the local provider: saying "not built" must not cost a model call.
-    ...STAGES.map((stage) => createStageAgent(stage, stageWork[stage] ? model : LOCAL_REPORT, delayMs, stageWork, stateDir, now, failStage, stageCostUsd)),
-    createStageAgent("report", LOCAL_REPORT, delayMs, stageWork, stateDir, now, failStage, stageCostUsd, true),
+    ...STAGES.map((stage) => createStageAgent(stage, ctx.stageWork[stage] ? model : LOCAL_REPORT, ctx)),
+    createStageAgent("report", LOCAL_REPORT, ctx, true),
   ];
 }
 
@@ -433,7 +448,11 @@ export async function runCrew(options: CrewOptions): Promise<void> {
       return writeText(prompt);
     },
   }));
-  const agents = createStageAgents(model.id, options.config.model === "scripted" ? delayMs : 0, stageWork, stateDir, now, options.failStage, options.stageCostUsd);
+  const stageInputs = new Map<string, string>();
+  const agents = createStageAgents(model.id, {
+    delayMs: options.config.model === "scripted" ? delayMs : 0, stageWork, stateDir, now,
+    failStage: options.failStage, stageCostUsd: options.stageCostUsd ?? 0, inputs: stageInputs,
+  });
   const writer = agent({ id: WRITER, name: "Night Shift writer", model: model.id, instructions: "You write and repair Jest test files in TypeScript. Follow the rules in each request exactly and answer with one ts code block.", tools: [], askPolicy: { from: "none" } });
   const app = createOmega({ providers: [provider, reportProvider], agents: [...agents, writer], journal: false });
   // Runs inside a stage, so the budget guard counts it against that stage.
@@ -564,7 +583,10 @@ export async function runCrew(options: CrewOptions): Promise<void> {
         await logFiles(end);
         break;
       }
-      continue;
+      // A restart between giving up and the report: go on to the report stage (the loop below skips the rest).
+      const reportDone = itemRecords.some((record) => record.metadata?.stage === "report" && stageSucceeded(record));
+      const failedAfterScout = failed.metadata?.stage !== "scout" && failed.metadata?.stage !== "report";
+      if (!stageWork.report || reportDone || !failedAfterScout) continue;
     }
     let file = scoutFile(itemRecords.find((record) => record.metadata?.stage === "scout" && stageSucceeded(record)));
     let budgetStopped = overBudget(itemStartSpent, options.config);
@@ -573,6 +595,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
       budgetStopped = true;
       await logBudget(itemStartSpent, itemRecords.find((record) => record.error?.startsWith("stopped: budget (")));
     }
+    let failure: Handoff["failed"];
     for (const stage of STAGES) {
       records = await store.list();
       if (stage !== "scout" && endOfWork(records, item) === "no more files") break;
@@ -582,6 +605,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
         await logBudget(spent);
       }
       if (budgetStopped && stage !== "report") continue;
+      if (failure && stage !== "report") continue;
       const succeeded = records.filter((record) => record.metadata?.item === item && stageSucceeded(record));
       if (succeeded.some((record) => record.metadata?.stage === stage)) continue;
       if (now().getTime() - started.getTime() >= maxTime) {
@@ -653,7 +677,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
         const selectedAgent = local ? agents.at(-1)! : agents[STAGES.indexOf(stage)]!;
         const reportModel = local ? LOCAL_REPORT : undefined;
         const isThisRun = (run: DurableRunRecord): boolean => run.metadata?.item === item && run.metadata?.stage === stage && run.metadata?.attempt === decision.attempt && Number(run.metadata?.series ?? 0) === decision.series && run.metadata?.reportModel === reportModel;
-        const handoff: Handoff = { item, file, previous, attempt: decision.attempt, series: decision.series, ...(local ? { stopped: "budget" as const } : {}) };
+        const handoff: Handoff = { item, file, previous, attempt: decision.attempt, series: decision.series, ...(local ? { stopped: "budget" as const } : {}), ...(failure ? { failed: failure } : {}) };
         if (stage !== "report") await assertCallBudget(stateDir, options.config, logTorn);
         const submitted = await controller.submitIfAbsent(
           selectedAgent.spec,
@@ -664,6 +688,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
         const exactRun = submitted ?? (await store.list()).find(isThisRun);
         if (exactRun && !stageSucceeded(exactRun) && exactRun.status !== "failed") {
           activeRunId = exactRun.id;
+          stageInputs.set(selectedAgent.spec.id, String(exactRun.input.input));
           try { await controller.dispatch(exactRun.id); }
           catch (error) {
             // Any other error leaves activeRunId set for the crash handler.
@@ -699,7 +724,12 @@ export async function runCrew(options: CrewOptions): Promise<void> {
         }
       }
       if (budgetStopped && stage !== "report") continue;
-      if (!stageRun || !stageSucceeded(stageRun)) break;
+      if (!stageRun || !stageSucceeded(stageRun)) {
+        // With a real report stage, an item that gave up after Scout still gets its line in the morning report.
+        if (!stageWork.report || stage === "scout" || stage === "report" || file === NO_FILE) break;
+        failure ??= { stage, error: stageRun?.error ?? "stage did not finish" };
+        continue;
+      }
       if (stage === "scout") {
         if (stageStatus(stageRun) === "no more files") break;
         file = scoutFile(stageRun);

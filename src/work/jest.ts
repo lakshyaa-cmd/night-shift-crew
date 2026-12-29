@@ -16,6 +16,8 @@ export interface JestRun {
   failureMessages: string[];
   /** Line coverage (%) of `coverageFor`, when asked. */
   lineCoverage?: number;
+  /** Jest was stopped at `timeoutMs`: a test hung (with a planted bug, usually an endless loop). */
+  timedOut?: boolean;
 }
 
 export type RunJest = (target: string, testPaths: string[], options?: { coverageFor?: string; timeoutMs?: number }) => Promise<JestRun>;
@@ -50,12 +52,15 @@ export const runJest: RunJest = async (target, testPaths, options = {}) => {
       args.push("--coverage", `--collectCoverageFrom=${options.coverageFor}`, "--coverageReporters=json-summary", `--coverageDirectory=${join(out, "coverage")}`);
     }
     // Jest exits 1 when a test fails; the JSON file is the answer either way.
-    await new Promise<void>((resolve) => {
-      execFile(process.execPath, args, { cwd: target, env: { ...childEnv("jest"), CI: "1" }, timeout: options.timeoutMs ?? 300_000, maxBuffer: 64 * 1024 * 1024 }, () => resolve());
+    const timedOut = await new Promise<boolean>((resolve) => {
+      execFile(process.execPath, args, { cwd: target, env: { ...childEnv("jest"), CI: "1" }, timeout: options.timeoutMs ?? 300_000, maxBuffer: 64 * 1024 * 1024 }, (error) => resolve(!!error?.killed));
     });
+    if (timedOut) return { ran: false, passed: 0, failed: 0, failedTitles: [], failureMessages: ["jest timed out: a test hung"], timedOut: true };
     const text = await readFile(join(out, "result.json"), "utf8").catch(() => "");
-    if (!text) return { ran: false, passed: 0, failed: 0, failedTitles: [], failureMessages: ["jest wrote no result (timeout or crash)"] };
-    const result: JestRun = parseJestJson(JSON.parse(text) as JestJson);
+    let json: JestJson;
+    try { json = JSON.parse(text) as JestJson; }
+    catch { return { ran: false, passed: 0, failed: 0, failedTitles: [], failureMessages: ["jest wrote no result (it crashed)"] }; }
+    const result: JestRun = parseJestJson(json);
     if (options.coverageFor) {
       const summary = await readFile(join(out, "coverage", "coverage-summary.json"), "utf8").catch(() => "");
       if (summary) result.lineCoverage = (JSON.parse(summary) as { total: { lines: { pct: number } } }).total.lines.pct;
