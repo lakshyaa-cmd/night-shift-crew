@@ -7,7 +7,7 @@ The target repo is a fork of [chrono](https://github.com/wanasit/chrono), a natu
 ## Status
 - **Built and tested:** Scout, Tester, Saboteur, Bug Time Machine and Reporter, written for Gemini through [Omega](https://github.com/future-agi/omega) and tested end to end with a stand-in model. Crash recovery, the resume receipt and the budget guard. `npm run eval` scores any test file with the same metrics, with no model.
 - **Not built yet:** Fixer (fix safe SonarQube issues) and Gatekeeper (open one PR and accept it only if the SonarQube quality gate passes). Both report `not built` in the log.
-- **Not done yet:** a run on Gemini. No night has used a real model yet, so the only real numbers below are a baseline from chrono's own tests.
+- **Not done yet:** a full run on Gemini. The first try (Dec 29, 2026) stopped at Scout because Gemini 2.5 Flash is closed to new API keys, so the only real numbers below are a baseline from chrono's own tests.
 
 ## How it works
 ```mermaid
@@ -33,7 +33,7 @@ Each stage is an Omega agent with one tool, and each stage of each item is its o
 2. **Tester** gives the model the source file and an existing test from the same folder as a style example. It saves the answer as `test/night-shift/<path>.test.ts` and runs it three times. Failures go back to the model for repair (twice at most), and a test that fails only sometimes is marked flaky, with the model asked to delete it. The file is kept only if all of it passes three runs in a row; otherwise it is deleted. The model may fix a wrong test, but must never change an expectation to match the code's output: if the output looks wrong, it deletes the test and writes `// SUSPECTED BUG:` instead, and that line goes to the report. The Tester may only add test files; the crew checks that `src/` is untouched, then commits.
 3. **Saboteur** parses the source file with the TypeScript compiler and plants one small bug at a time: `<` to `<=`, `===` to `!==`, `&&` to `||`, `+` to `-`, a number plus one, `true` to `false`, or a negated `if`. A planted bug is *caught* if a test fails, or if the tests hang on it for 2 minutes (as mutation testing tools count it). Bugs that stop the file compiling are counted apart. The original file is always written back, also on Ctrl-C, and checked with `git diff`.
 4. **Bug Time Machine** finds the commits to this file whose message says "fix" or "bug" (a heuristic, so a "fix typo" commit counts too, and history from before a rename is missed). For each one it checks out the commit before the fix and the fix itself in a temporary git worktree, copies in the new tests, and runs them. A past bug counts as caught only if a test fails before the fix and passes after it.
-5. **Reporter** adds the item to `runs/<date>/morning-report.md`: what went wrong first, then suspected bugs, then the totals and a row per file. A file whose stage gave up still gets its line, with the reason. Each stage reads its input from its own durable run, never from the model's copy of it, so a model can't change a file name or a score on the way.
+5. **Reporter** adds the item to `runs/<date>/morning-report.md`: what went wrong first, then suspected bugs, then the totals and a row per file. A file whose stage gave up still gets its line, with the reason. When an item stops before the Reporter, even at Scout, the crew writes the report itself at the end of the night, from a local template with no model. Each stage reads its input from its own durable run, never from the model's copy of it, so a model can't change a file name or a score on the way.
 
 ## Metrics
 | Metric | What it tells you |
@@ -67,7 +67,7 @@ How this relates to the organizers' cookbook recipes:
 - **[39 · crash-safe workflow](https://github.com/future-agi/omega/tree/main/examples/cookbook/39-crash-safe-workflow):** the same goal (resume after `SIGKILL` without redoing finished steps). Recipe 39 does it with `defineWorkflow` + `AgentWorkflowRunner` checkpoints. The crew uses durable runs instead, one per step, because its work items are a queue of independent files rather than one graph.
 - **[41 · nightly scheduled agent](https://github.com/future-agi/omega/tree/main/examples/cookbook/41-nightly-scheduled-agent):** the same queue-once idea (a night's step is queued once, even if the crew is started twice) and a worker that drains it. Recipe 41 starts from cron with the `omega durable-task due-run` CLI. The crew is started once per night by hand, from a restart loop, and uses the TypeScript API.
 
-Each model call's cost goes to `runs/state/spend.jsonl` as it returns. A stage makes one model call to start its tool; a stage whose work fails returns `failed` at once rather than letting the model call the tool again, and the crew retries it (three attempts with backoff). The Tester's calls to write and repair tests go through the same guard. `maxCallUsd` is the most one call may cost: the crew stops before any stage or model call that could take spend past `budgetUsd` (spent + `maxCallUsd` > budget), then writes only the report, from a local template with no model, and exits. Omega also enforces `maxCallUsd` on every call. (`src/tirion.ts` is the Tirion wrapper from the hackathon build; no stage uses it.)
+Each model call's cost goes to `runs/state/spend.jsonl` as it returns. A stage makes one model call to start its tool; a stage whose work fails returns `failed` at once rather than letting the model call the tool again, and the crew retries it (three attempts with backoff). A model answer that no retry can change (a bad key, a model that is gone, spent quota) stops the night at once, with the reason in the timeline and the report. The Tester's calls to write and repair tests go through the same guard. `maxCallUsd` is the most one call may cost: the crew stops before any stage or model call that could take spend past `budgetUsd` (spent + `maxCallUsd` > budget), then writes only the report, from a local template with no model, and exits. Omega also enforces `maxCallUsd` on every call. (`src/tirion.ts` is the Tirion wrapper from the hackathon build; no stage uses it.)
 
 A night ends only on the hours cap, the budget, a stop signal, or when no work is left; `maxFiles` is just an upper bound. A failing `git fetch` is retried with backoff for about 30 minutes, never past the hours cap.
 
@@ -83,7 +83,7 @@ cd night-shift-crew && npm ci
 cp .env.example .env && chmod 600 .env                     # GEMINI_API_KEY, SONAR_TOKEN, SONAR_ORG (../.env also works)
 ```
 
-Settings are in [nightshift.yml](nightshift.yml): target repo, hours, max files, budget, the most one model call may cost (`maxCallUsd`), the model, and how many bugs the Saboteur plants per file. It ships with `model: scripted`, which needs no keys and runs every stage as `not built`. For a real night, set `model: google:gemini-2.5-flash`.
+Settings are in [nightshift.yml](nightshift.yml): target repo, hours, max files, budget, the most one model call may cost (`maxCallUsd`), the model, and how many bugs the Saboteur plants per file. It ships with `model: google:gemini-3.5-flash-lite`, which needs `GEMINI_API_KEY`. `model: scripted` needs no keys and runs every stage as `not built`.
 
 ## Run it
 ```bash
@@ -95,7 +95,7 @@ npm run night                     # macOS: restart loop under caffeinate; output
 ```
 For a fresh night, clear `runs/state/` first. Each item works on its own `night-shift/<date>-<item>` branch in the target repo; nothing is pushed there. Each event goes to `runs/<date>/timeline.log`, with secrets redacted. On a real run the crew commits `runs/<date>/` in its own repo and pushes it when it is on `main`, so the push times show when the log was written.
 
-**Pull-the-plug test** (no keys needed with `model: scripted`): start `npm run night`, kill the crew mid-step with `pkill -9 -f "src/main.ts"`, run `npm run crew:dry` to see the resume receipt, then let the loop restart. It continues from the interrupted step and redoes nothing finished.
+**Pull-the-plug test** (set `model: scripted` first, so no keys are needed): start `npm run night`, kill the crew mid-step with `pkill -9 -f "src/main.ts"`, run `npm run crew:dry` to see the resume receipt, then let the loop restart. It continues from the interrupted step and redoes nothing finished.
 
 ## Project history
 **Hackathon build (Dec 19-23, 2026).** Built for the WeMakeDevs Night Shift hackathon. [Tirion](https://www.tirioncode.com/docs/) (Sonar's coding agent) wrote the crew's source and tests from prompts, and Claude Code acted as tech lead: specs, prompts, reviews, CI and docs. Each of Tirion's commits carries a `Tirion-Session` trailer. By the close, the durable crew, resume receipt and budget guard worked, and every stage reported `not built`. The plans, prompts, session list and reviews from that week are in [docs/hackathon/](docs/hackathon/).

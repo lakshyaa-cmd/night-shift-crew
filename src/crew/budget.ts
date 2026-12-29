@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  createRunCappedModelProvider, createSpendBudgetedModelProvider, createSpendBudgetLedger, OmegaSpendBudgetExceededError,
+  createRunCappedModelProvider, createSpendBudgetedModelProvider, createSpendBudgetLedger, ModelProviderHttpError, OmegaSpendBudgetExceededError,
   type ModelProvider, type ModelRequest, type ModelStreamEvent, type OmegaSpendAttemptSettlement,
 } from "@future-agi/omega-core";
 import { ConfigLoadError, type NightshiftConfig } from "../config.js";
@@ -73,6 +73,21 @@ export interface SpendMeter {
   onConfigError?: (error: ConfigLoadError) => void;
 }
 
+/**
+ * True for a model answer that no retry can change: 401 or 403 (the key), 404 (the model is gone or
+ * not open to this account) and a 429 for spent quota. Looks through wrapped errors' causes.
+ */
+export function permanentModelError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current; depth += 1) {
+    if (current instanceof ModelProviderHttpError) {
+      return current.status === 401 || current.status === 403 || current.status === 404 || current.status === 429 && !current.refused;
+    }
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return false;
+}
+
 export function guardModelProvider(
   provider: ModelProvider,
   stateDir: string,
@@ -93,6 +108,12 @@ export function guardModelProvider(
     return createRunCappedModelProvider(night, createSpendBudgetLedger({ policy: { maxRunUsd: cfg.maxCallUsd, mode: "block" } }));
   };
   const refusal = async (error: unknown): Promise<unknown> => {
+    if (permanentModelError(error)) {
+      // A missing model, a bad key or a spent quota fails every later call too, so the night stops now.
+      const configError = new ConfigLoadError(`model unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      meter?.onConfigError?.(configError);
+      return configError;
+    }
     if (!(error instanceof OmegaSpendBudgetExceededError)) return error;
     if (error.dimension === "usd" || error.dimension === "tokens") {
       // Under budget only the per-call cap can have refused: that fails this attempt, not the night.

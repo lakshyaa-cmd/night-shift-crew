@@ -20,6 +20,7 @@ import { appendSpend, assertCallBudget, guardModelProvider, modelSpendHook, nigh
 import { stageError, stageStatus, stageSucceeded, stoppedForBudget } from "./stage-success.js";
 import { defaultGitDependencies, nightItemId, prepareItem, removeStaleIndexLock, type GitDependencies } from "./git.js";
 import { buildStageWork, type WorkContext } from "../work/stage-work.js";
+import { writeNightReport, type ItemResult } from "../work/report.js";
 export { stageSucceeded } from "./stage-success.js";
 
 const execFileAsync = promisify(execFile);
@@ -236,6 +237,35 @@ function createStageAgents(model: string, ctx: StageAgentContext): OmegaAgent[] 
   ];
 }
 
+/** An error short enough for one report line: the vendor's own message when the error carries one. */
+export function shortError(error: string): string {
+  const message = /"message":\s*"((?:[^"\\]|\\.)*)"/.exec(error)?.[1];
+  const text = (message ? `${error.slice(0, error.indexOf("[")).trim()} ${message}` : error).replace(/\s+/g, " ").trim();
+  return text.length > 300 ? `${text.slice(0, 297)}...` : text;
+}
+
+/** A line for each item that stopped before its report stage saved one, from its last failed stage. */
+async function stoppedItems(records: readonly DurableRunRecord[], stateDir: string): Promise<ItemResult[]> {
+  const items = [...new Set(records.map((record) => String(record.metadata?.item ?? "")).filter(Boolean))]
+    .sort((a, b) => Number(a.replace(/\D/g, "")) - Number(b.replace(/\D/g, "")));
+  const results: ItemResult[] = [];
+  for (const item of items) {
+    const own = records.filter((record) => record.metadata?.item === item);
+    if (own.some((record) => record.metadata?.stage === "report" && stageSucceeded(record))) continue;
+    const failed = own.filter((record) => record.status === "failed" || record.status === "succeeded" && !stageSucceeded(record))
+      .sort((a, b) => String(a.endedAt ?? a.updatedAt).localeCompare(String(b.endedAt ?? b.updatedAt))).at(-1);
+    if (!failed) continue;
+    const file = scoutFile(own.find((record) => record.metadata?.stage === "scout" && stageSucceeded(record)));
+    let costUsd = 0;
+    for (const stage of STAGES) costUsd += await stageSpentUsd(stateDir, item, stage);
+    results.push({
+      item, file: file === NO_FILE ? "" : file, costUsd,
+      stoppedFor: `gave up at ${String(failed.metadata?.stage ?? "unknown")}: ${shortError(failed.error ?? "stage did not finish")}`,
+    });
+  }
+  return results;
+}
+
 function scoutFile(record: DurableRunRecord | undefined): string {
   const output = parseResult(record?.output?.toolResults?.[0]?.content);
   return output && typeof output === "object" && "file" in output && typeof output.file === "string" ? output.file : NO_FILE;
@@ -390,6 +420,8 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   const gitDeps = options.gitDependencies ?? defaultGitDependencies;
   // Demo and scripted runs are not a night.
   const realRun = !options.demo && options.config.model !== "scripted";
+  // Set once the stages exist: a real night always ends with a morning report, even when every stage gave up.
+  let finalReport: (() => Promise<void>) | undefined;
   try {
   if (realRun) {
     // A kill during a run-log commit leaves a lock that would block every later publish.
@@ -448,6 +480,15 @@ export async function runCrew(options: CrewOptions): Promise<void> {
       return writeText(prompt);
     },
   }));
+  const stopFor = async (error: ConfigLoadError): Promise<ConfigLoadError> => {
+    await appendTimelineEvent(runDir, { agent: "crew", step: "model", note: `stopped: ${shortError(error.message)}` }, now);
+    return error;
+  };
+  if (realRun && stageWork.report) finalReport = async () => {
+    const stopped = await stoppedItems(await store.list(), stateDir);
+    await writeNightReport(runDir, stopped);
+    if (stopped.length) await appendTimelineEvent(runDir, { agent: "report", step: "report", note: `morning report written without a model; ${stopped.length} item(s) stopped before their report` }, now);
+  };
   const stageInputs = new Map<string, string>();
   const agents = createStageAgents(model.id, {
     delayMs: options.config.model === "scripted" ? delayMs : 0, stageWork, stateDir, now,
@@ -513,7 +554,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
     activeRunId = interrupted.id;
     await new DurableRunWorker({ controller, workerId: options.workerId ?? "night-shift-worker", maxRuns: 1, idleTimeoutMs: 50, recoverStaleAfterMs: 1 }).run();
     activeRunId = undefined;
-    if (configError) throw configError;
+    if (configError) throw await stopFor(configError);
     let recovered = (await store.list()).find((record) => record.id === interrupted.id);
     if (recovered?.status === "succeeded" && !stageSucceeded(recovered)) recovered = await store.update(recovered.id, { status: "failed", error: "stage did not return exactly one successful tool result" });
     else if (recovered && stageSucceeded(recovered) && stageStatus(recovered) !== "no more files") {
@@ -696,7 +737,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
             await appendTimelineEvent(runDir, { agent: stage, step: stage, file: shownFile(file), note: `could not claim ${exactRun.id}: ${error.message}` }, now);
           }
           activeRunId = undefined;
-          if (configError) throw configError;
+          if (configError) throw await stopFor(configError);
         }
         stageRun = (await store.list()).find(isThisRun);
         if (stageRun?.status === "succeeded" && !stageSucceeded(stageRun)) {
@@ -752,6 +793,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
   if (itemNo > options.config.maxFiles) await logFiles("stopped: maxFiles reached");
   } finally {
     // The last lines of the night, however it ended. A failure here must not replace the run's own error.
+    if (finalReport) await finalReport().catch((error) => console.error(`Could not write the morning report: ${error instanceof Error ? error.message : String(error)}`));
     if (realRun) await publishRunLog(runDir, now, gitDeps.exec).catch((error) => console.error(`Could not publish the run log: ${error instanceof Error ? error.message : String(error)}`));
     const owner = await readFile(lockPath, "utf8").catch(() => "");
     let ownerPid: number | undefined;

@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseJestJson, type JestRun, type RunJest } from "../src/work/jest.js";
 import { applyMutant, findMutants, pickMutants } from "../src/work/mutants.js";
-import { formatReport, saveItemResult, type ItemResult } from "../src/work/report.js";
+import { formatReport, saveItemResult, writeNightReport, type ItemResult } from "../src/work/report.js";
+import { shortError } from "../src/crew/stages.js";
 import { MUTANT_TIMEOUT_MS, runSabotage } from "../src/work/sabotage.js";
 import { pickFile, rankCandidates } from "../src/work/scout.js";
 import { extractCode, suspectedBugs, testFileFor, writeTests } from "../src/work/tester.js";
@@ -277,5 +278,33 @@ describe("time machine", () => {
     const target = await history();
     const report = await runTimeMachine(target, "src/a.ts", ["test/night-shift/a.test.ts"], async () => run({ ran: false }));
     expect(report).toMatchObject({ checked: 1, caught: 0, bugs: [{ caught: false, note: expect.stringContaining("can't tell") }] });
+  });
+});
+
+describe("writeNightReport", () => {
+  it("adds a line for each stopped item that results.jsonl lacks, without saving it", async () => {
+    const dir = await tempDir();
+    await saveItemResult(dir, { item: "item-1", file: "src/a.ts", cases: 3, costUsd: 0.1 });
+    const path = await writeNightReport(dir, [
+      { item: "item-1", file: "src/a.ts", costUsd: 0, stoppedFor: "stale" },
+      { item: "item-2", file: "", costUsd: 0, stoppedFor: "gave up at scout: no file" },
+    ]);
+    const report = await readFile(path, "utf8");
+    expect(report).toContain("- item-2: gave up at scout: no file");
+    expect(report).not.toContain("stale");
+    expect(report).toContain("- Files with new tests: 1 of 2");
+    expect(await readFile(join(dir, "results.jsonl"), "utf8")).not.toContain("item-2");
+  });
+});
+
+describe("shortError", () => {
+  it("keeps the vendor's message and drops the JSON around it", () => {
+    expect(shortError('Model provider g failed: 404 [{ "error": { "code": 404, "message": "This model is gone.", "status": "NOT_FOUND" } } ]')).toBe("Model provider g failed: 404 This model is gone.");
+  });
+  it("cuts a long error to one line of 300 characters", () => {
+    const text = shortError(`a\n${"b".repeat(400)}`);
+    expect(text).toHaveLength(300);
+    expect(text.startsWith("a b")).toBe(true);
+    expect(text.endsWith("...")).toBe(true);
   });
 });

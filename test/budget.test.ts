@@ -2,11 +2,11 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { OmegaSpendBudgetExceededError, type ModelProvider, type ModelRequest, type OmegaSpendAttemptSettlement } from "@future-agi/omega-core";
+import { ModelProviderHttpError, OmegaSpendBudgetExceededError, type ModelProvider, type ModelRequest, type OmegaSpendAttemptSettlement } from "@future-agi/omega-core";
 import { ConfigLoadError } from "../src/config.js";
 import { exitCodeFor } from "../src/main.js";
 import { functionModel } from "@future-agi/omega-core/testing";
-import { appendSpend, appendUnpricedSpend, guardModelProvider, modelSpendHook, nightSpentUsd, overBudget, assertCallBudget } from "../src/crew/budget.js";
+import { appendSpend, appendUnpricedSpend, guardModelProvider, permanentModelError, modelSpendHook, nightSpentUsd, overBudget, assertCallBudget } from "../src/crew/budget.js";
 
 const dirs: string[] = [];
 async function stateDir(): Promise<string> {
@@ -166,4 +166,33 @@ describe("night spend ledger", () => {
     const rows = (await readFile(join(dir, "spend.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line) as unknown);
     expect(rows).toMatchObject([{ source: "model", item: "item-3", stage: "gate", usd: 0.14 }]);
   });
+});
+
+describe("permanentModelError", () => {
+  const http = (status: number, message = `Model provider x failed: ${status}`) => new ModelProviderHttpError(message, status);
+  it("is true for a bad key, a missing model and spent quota, also when wrapped", () => {
+    expect(permanentModelError(http(401))).toBe(true);
+    expect(permanentModelError(http(403))).toBe(true);
+    expect(permanentModelError(http(404))).toBe(true);
+    expect(permanentModelError(http(429, "Model provider x failed: 429 You exceeded your current quota"))).toBe(true);
+    expect(permanentModelError(new Error("wrapped", { cause: http(404) }))).toBe(true);
+  });
+  it("is false for errors a retry can cure, and for other errors", () => {
+    expect(permanentModelError(http(429, "Model provider x failed: 429 rate limited"))).toBe(false);
+    expect(permanentModelError(http(500))).toBe(false);
+    expect(permanentModelError(http(503))).toBe(false);
+    expect(permanentModelError(new Error("404 in a message only"))).toBe(false);
+  });
+});
+
+it("turns a missing model into a config error that names it", async () => {
+  const errors: ConfigLoadError[] = [];
+  const provider = guardModelProvider({
+    id: "google:gemini-2.5-flash", supports: ["text"], honorsMaxOutputTokens: true, billing: "paid", hardBudget: { estimateInputTokens: () => 1000 },
+    generate: async () => { throw new ModelProviderHttpError("Model provider google:gemini-2.5-flash failed: 404 gone", 404); },
+  } as unknown as ModelProvider, await stateDir(), { budgetUsd: 5, maxCallUsd: 0.5 }, undefined, { onSettle: async () => {}, onConfigError: (error) => { errors.push(error); } });
+  const request = { messages: [{ role: "user", content: "hi" }], tools: [], agent: { id: "test" } } as unknown as ModelRequest;
+  await expect(provider.generate(request)).rejects.toThrow("model unavailable: Model provider google:gemini-2.5-flash failed: 404 gone");
+  expect(errors).toHaveLength(1);
+  expect(exitCodeFor(errors[0])).toBe(2);
 });

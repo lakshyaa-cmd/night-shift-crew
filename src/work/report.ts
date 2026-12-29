@@ -23,19 +23,24 @@ export interface ItemResult {
 
 /** Saves the item's line in results.jsonl (replacing an earlier line for the same item) and returns every line. */
 export async function saveItemResult(runDir: string, result: ItemResult): Promise<ItemResult[]> {
-  const path = join(runDir, "results.jsonl");
-  const lines = (await readFile(path, "utf8").catch(() => "")).split("\n").filter(Boolean)
-    .map((line) => { try { return JSON.parse(line) as ItemResult; } catch { return undefined; } })
-    .filter((line): line is ItemResult => !!line && line.item !== result.item);
+  const lines = (await readItemResults(runDir)).filter((line) => line.item !== result.item);
   const all = [...lines, result];
   await mkdir(runDir, { recursive: true });
-  await writeFile(path, all.map((line) => JSON.stringify(line)).join("\n") + "\n");
+  await writeFile(join(runDir, "results.jsonl"), all.map((line) => JSON.stringify(line)).join("\n") + "\n");
   return all;
+}
+
+/** Every item's line saved so far in results.jsonl; none when there is no file. */
+export async function readItemResults(runDir: string): Promise<ItemResult[]> {
+  return (await readFile(join(runDir, "results.jsonl"), "utf8").catch(() => "")).split("\n").filter(Boolean)
+    .map((line) => { try { return JSON.parse(line) as ItemResult; } catch { return undefined; } })
+    .filter((line): line is ItemResult => !!line);
 }
 
 const sum = (results: readonly ItemResult[], key: keyof ItemResult) => results.reduce((total, result) => total + (typeof result[key] === "number" ? result[key] as number : 0), 0);
 const percent = (part: number, whole: number) => whole ? `${Math.round((part / whole) * 100)}%` : "n/a";
 const value = (number: number | undefined, suffix = "") => number === undefined ? "–" : `${number}${suffix}`;
+const fileTag = (file: string) => file ? " `" + file + "`" : "";
 const ratio = (part: number | undefined, whole: number | undefined) => whole ? `${part ?? 0}/${whole}` : "–";
 
 /** The night in numbers: what went wrong first, then what it did. */
@@ -51,7 +56,7 @@ export function formatReport(results: readonly ItemResult[]): string {
   return [
     "# Night Shift report", "",
     "## What went wrong",
-    ...(problems.length ? problems.map((result) => `- ${result.item} \`${result.file}\`: ${result.stoppedFor ?? "no tests kept"}`) : ["- Nothing."]),
+    ...(problems.length ? problems.map((result) => `- ${result.item}${fileTag(result.file)}: ${result.stoppedFor ?? "no tests kept"}`) : ["- Nothing."]),
     "", "## Needs your attention",
     ...(suspected.length ? suspected : ["- No suspected bugs."]),
     "", "## Summary",
@@ -67,6 +72,19 @@ export function formatReport(results: readonly ItemResult[]): string {
     ...results.map((result) => `| \`${result.file}\` | ${value(result.coverageBefore, "%")} | ${value(result.newTestsCoverage, "%")} | ${value(result.cases)} | ${ratio(result.mutantsCaught, result.mutantsTotal)} | ${ratio(result.pastBugsCaught, result.pastBugsChecked)} | $${result.costUsd.toFixed(2)} |`),
     "",
   ].join("\n");
+}
+
+/**
+ * Writes the morning report with no model, from results.jsonl and a line for each item that stopped
+ * before the report stage could save one. Nothing is added to results.jsonl.
+ */
+export async function writeNightReport(runDir: string, stopped: readonly ItemResult[]): Promise<string> {
+  const saved = await readItemResults(runDir);
+  const missing = stopped.filter((result) => !saved.some((line) => line.item === result.item));
+  const path = join(runDir, "morning-report.md");
+  await mkdir(runDir, { recursive: true });
+  await writeFile(path, formatReport([...saved, ...missing]));
+  return path;
 }
 
 export async function writeReport(runDir: string, result: ItemResult): Promise<string> {
