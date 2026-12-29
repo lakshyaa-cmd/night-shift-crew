@@ -18,7 +18,7 @@ Status: ☐ = not started, ◐ = in progress, ☑ = done. Update the status line
 - **Plan B:** otherwise the Dec 21 night runs Scout, Tester, Saboteur, Time Machine and Reporter for real. The fix, gate and ciWait stages return "not built" and the timeline says so: never a placeholder success. The full night moves to Dec 22 and the video to Dec 23 morning.
 - Start the night by 21:00 so `hours: 9` fits.
 
-**Where prompt text lives:** Phase 2b is only in [docs/phase-2b-tirion-prompts.md](docs/phase-2b-tirion-prompts.md). Phases 3-5 are in this file, each with a "Review additions" block. Read that block together with the prompts.
+**Where prompt text lives:** Phase 2b is only in [docs/phase-2b-tirion-prompts.md](phase-2b-tirion-prompts.md). Phases 3-5 are in this file, each with a "Review additions" block. Read that block together with the prompts.
 
 **Order** (mark ☑ when committed):
 1. ◐ 2b-4 git safety (revised text)
@@ -113,7 +113,7 @@ Manual check (pull-the-plug): `npm run crew`, wait for step 3 of item 1, `kill -
 ## Phase 2b: Hardening before real calls (via Tirion)  ◐  (1, 2, 2c, 2d, 3 done; 4 running; then 3c, 6; 5, 7 and 8(a) are merged into Phases 3 and 5; 8(b-d) on Dec 22)  (from the 2026-12-20 stress test)
 **Goal:** the night run survives errors, double starts, kills and leftover state, and its log can be checked from outside. **Who:** Tirion writes, Claude reviews. **Time:** 3-4 h. Run this **before Phase 3**: some fixes change the stage list and the saved state, and that must happen before real stage records exist.
 The full findings, with evidence, are in `docs/reviews/stress-test-2026-12-20.md`. The finding numbers (C = critical, H = high, M = medium, L = low) are given in brackets.
-**The current prompt text for 2c to 8 is in [docs/phase-2b-tirion-prompts.md](docs/phase-2b-tirion-prompts.md)**, which adds the fixes from the second review (`docs/reviews/recheck-prompts-1-2-2026-12-20.md`). Use that file; the numbered prompts below are the first version.
+**The current prompt text for 2c to 8 is in [docs/phase-2b-tirion-prompts.md](phase-2b-tirion-prompts.md)**, which adds the fixes from the second review (`docs/reviews/recheck-prompts-1-2-2026-12-20.md`). Use that file; the numbered prompts below are the first version.
 Run the prompts in order. After each one, run the tests and commit with the `Tirion-Session` trailer.
 
 (The first version of prompts 1-8 used to be here. It is superseded: use docs/phase-2b-tirion-prompts.md.)
