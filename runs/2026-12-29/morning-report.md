@@ -10,6 +10,7 @@
 - item-18 `src/locales/zh/hant/parsers/ZHHantCasualDateParser.ts`: gave up at test: tests for src/locales/zh/hant/parsers/ZHHantCasualDateParser.ts still fail after 2 repairs: suite does not compile
 - item-22 `src/locales/ru/parsers/RUCasualTimeParser.ts`: gave up at test: tests for src/locales/ru/parsers/RUCasualTimeParser.ts still fail after 2 repairs: suite does not compile
 - item-28 `src/locales/it/refiners/ITUnlikelyFormatFilter.ts`: gave up at test: tests for src/locales/it/refiners/ITUnlikelyFormatFilter.ts still fail after 2 repairs: suite does not compile
+- item-36 `src/locales/es/parsers/ESWeekdayParser.ts`: gave up at test: tests for src/locales/es/parsers/ESWeekdayParser.ts still fail after 2 repairs: suite does not compile
 
 ## Needs your attention
 - `src/locales/zh/hant/parsers/ZHHantTimeExpressionParser.ts`: The parser fails to apply the afternoon modifier correctly to the end time in ranges like 下午1點到3點, returning hour 3 instead of 15.
@@ -20,14 +21,19 @@
 - `src/locales/it/refiners/ITMergeRelativeFollowByDateRefiner.ts`: ITMergeRelativeFollowByDateRefiner logic fails or incorrectly handles certain inputs causing TypeError or unexpected merging behavior.
 - `src/locales/uk/parsers/UKCasualTimeParser.ts`: "цього ранку" matches `innerPatternString` because it contains "ранку", but it falls through all specific `if` conditions in innerExtract and returns an empty unpopulated component instead of morning.
 - `src/locales/uk/constants.ts`: Typo in ORDINAL_WORD_DICTIONARY key "чотинрнадцятого" instead of "чотирнадцятого".
+- `src/common/refiners/ForwardDateRefiner.ts`: The ForwardDateRefiner calls methods or properties on parsing components that do not exist or mismatch the expected API.
+- `src/locales/zh/hans/parsers/ZHHansWeekdayParser.ts`: ZHHansWeekdayParser.innerExtract throws a TypeError when trying to read properties of null matching groups.
+- `src/locales/pt/parsers/PTWeekdayParser.ts`: PTWeekdayParser fails to include the modifier suffix ("passado") in the result text when parsing Portuguese weekdays.
+- `src/common/refiners/UnlikelyFormatFilter.ts`: UnlikelyFormatFilter incorrectly returns true for pure numeric strings like "123" when strictMode is false or under certain filter conditions.
+- `src/locales/fr/constants.ts`: parseYear tests for AC by replacing BC instead of AC, which would result in NaN or incorrect negation.
 
 ## Summary
-- Files with new tests: 21 of 30
-- Tests kept (each passed 3 runs in a row): 107
-- Planted bugs caught (mutation score): 144/318 (45%)
-- Real past bugs the tests would have caught: 3/10
+- Files with new tests: 31 of 41
+- Tests kept (each passed 3 runs in a row): 180
+- Planted bugs caught (mutation score): 224/498 (45%)
+- Real past bugs the tests would have caught: 3/23
 - Flaky tests removed: 0
-- Model spend: $1.11 ($0.05 per tested file)
+- Model spend: $1.43 ($0.05 per tested file)
 
 ## Per file
 | File | Coverage before | New tests alone | Tests | Mutants caught | Past bugs | Cost |
@@ -62,3 +68,14 @@
 | `src/locales/it/refiners/ITUnlikelyFormatFilter.ts` | 61.1% | – | – | – | – | $0.02 |
 | `src/locales/it/refiners/ITMergeRelativeAfterDateRefiner.ts` | 68.4% | 100% | 4 | 6/6 | – | $0.01 |
 | `src/locales/fi/constants.ts` | 84.4% | 97.56% | 11 | 5/20 | – | $0.10 |
+| `src/locales/es/constants.ts` | 86.5% | 98.21% | 14 | 6/20 | 0/1 | $0.10 |
+| `src/locales/ru/constants.ts` | 88.4% | 100% | 16 | 4/20 | 0/1 | $0.06 |
+| `src/common/refiners/ForwardDateRefiner.ts` | 91.3% | 16.27% | 1 | 1/20 | 0/5 | $0.03 |
+| `src/locales/zh/hans/parsers/ZHHansWeekdayParser.ts` | 78.1% | 85.18% | 3 | 3/20 | – | $0.01 |
+| `src/locales/zh/hant/parsers/ZHHantWeekdayParser.ts` | 78.1% | 85.18% | 3 | 3/20 | – | $0.01 |
+| `src/locales/es/parsers/ESWeekdayParser.ts` | 78.4% | – | – | – | – | $0.06 |
+| `src/locales/pt/parsers/PTWeekdayParser.ts` | 78.4% | 84.61% | 1 | 4/9 | 0/1 | $0.01 |
+| `src/common/refiners/UnlikelyFormatFilter.ts` | 87.1% | 87.5% | 5 | 11/12 | – | $0.02 |
+| `src/locales/fr/constants.ts` | 88.1% | 96.07% | 8 | 9/20 | 0/2 | $0.01 |
+| `src/locales/de/constants.ts` | 88.2% | 100% | 14 | 19/19 | 0/2 | $0.01 |
+| `src/locales/pt/constants.ts` | 70% | 93.33% | 8 | 20/20 | 0/1 | $0.01 |
