@@ -11,6 +11,8 @@
 - item-22 `src/locales/ru/parsers/RUCasualTimeParser.ts`: gave up at test: tests for src/locales/ru/parsers/RUCasualTimeParser.ts still fail after 2 repairs: suite does not compile
 - item-28 `src/locales/it/refiners/ITUnlikelyFormatFilter.ts`: gave up at test: tests for src/locales/it/refiners/ITUnlikelyFormatFilter.ts still fail after 2 repairs: suite does not compile
 - item-36 `src/locales/es/parsers/ESWeekdayParser.ts`: gave up at test: tests for src/locales/es/parsers/ESWeekdayParser.ts still fail after 2 repairs: suite does not compile
+- item-45 `src/locales/sv/parsers/SVCasualDateParser.ts`: gave up at test: Model provider google:gemini-3.5-flash-lite stream ended before a finish_reason or [DONE] (chat.completions): the answer is incomplete.
+- item-46 `src/locales/fr/parsers/FRCasualDateParser.ts`: gave up at test: tests for src/locales/fr/parsers/FRCasualDateParser.ts still fail after 2 repairs: 1 failing, 0 flaky
 
 ## Needs your attention
 - `src/locales/zh/hant/parsers/ZHHantTimeExpressionParser.ts`: The parser fails to apply the afternoon modifier correctly to the end time in ranges like 下午1點到3點, returning hour 3 instead of 15.
@@ -26,14 +28,15 @@
 - `src/locales/pt/parsers/PTWeekdayParser.ts`: PTWeekdayParser fails to include the modifier suffix ("passado") in the result text when parsing Portuguese weekdays.
 - `src/common/refiners/UnlikelyFormatFilter.ts`: UnlikelyFormatFilter incorrectly returns true for pure numeric strings like "123" when strictMode is false or under certain filter conditions.
 - `src/locales/fr/constants.ts`: parseYear tests for AC by replacing BC instead of AC, which would result in NaN or incorrect negation.
+- `src/locales/it/parsers/ITWeekdayParser.ts`: ITWeekdayParser incorrectly matches 'questo anno' as a weekday/weekend relative expression.
 
 ## Summary
-- Files with new tests: 31 of 41
-- Tests kept (each passed 3 runs in a row): 180
-- Planted bugs caught (mutation score): 224/498 (45%)
-- Real past bugs the tests would have caught: 3/23
+- Files with new tests: 34 of 46
+- Tests kept (each passed 3 runs in a row): 191
+- Planted bugs caught (mutation score): 248/536 (46%)
+- Real past bugs the tests would have caught: 3/24
 - Flaky tests removed: 0
-- Model spend: $1.43 ($0.05 per tested file)
+- Model spend: $1.57 ($0.05 per tested file)
 
 ## Per file
 | File | Coverage before | New tests alone | Tests | Mutants caught | Past bugs | Cost |
@@ -79,3 +82,8 @@
 | `src/locales/fr/constants.ts` | 88.1% | 96.07% | 8 | 9/20 | 0/2 | $0.01 |
 | `src/locales/de/constants.ts` | 88.2% | 100% | 14 | 19/19 | 0/2 | $0.01 |
 | `src/locales/pt/constants.ts` | 70% | 93.33% | 8 | 20/20 | 0/1 | $0.01 |
+| `src/locales/it/parsers/ITWeekdayParser.ts` | 81.5% | 96.66% | 3 | 7/10 | 0/1 | $0.01 |
+| `src/locales/ar/parsers/ARMonthNameParser.ts` | 82.1% | 100% | 5 | 6/9 | – | $0.02 |
+| `src/locales/ko/parsers/KOTimeExpressionParser.ts` | 86.8% | 96.29% | 3 | 11/19 | – | $0.01 |
+| `src/locales/sv/parsers/SVCasualDateParser.ts` | 87% | – | – | – | – | $0.07 |
+| `src/locales/fr/parsers/FRCasualDateParser.ts` | 87.5% | – | – | – | – | $0.03 |
