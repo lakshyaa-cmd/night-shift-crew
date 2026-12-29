@@ -43,7 +43,7 @@ export async function main(args: string[]): Promise<number> {
     }
     const config = loadConfig();
     validateSetup(config, resolve("runs/state/start-time"));
-    await runCrew({ config, demo: args.includes("--demo") });
+    await runCrew({ config, demo: args.includes("--demo"), realStages: true });
     return 0;
   } catch (error) {
     const refused = error instanceof CrewAlreadyRunningError;

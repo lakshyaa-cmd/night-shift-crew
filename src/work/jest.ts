@@ -1,0 +1,66 @@
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { childEnv } from "../crew/child-env.js";
+
+/** One Jest run of some test files in the target repo. */
+export interface JestRun {
+  /** False when a suite did not compile or crashed before any test ran. */
+  ran: boolean;
+  passed: number;
+  failed: number;
+  /** Full titles of the failing tests. */
+  failedTitles: string[];
+  /** First lines of each failure, for a repair prompt. */
+  failureMessages: string[];
+  /** Line coverage (%) of `coverageFor`, when asked. */
+  lineCoverage?: number;
+}
+
+export type RunJest = (target: string, testPaths: string[], options?: { coverageFor?: string; timeoutMs?: number }) => Promise<JestRun>;
+
+interface JestJson {
+  numPassedTests: number;
+  numFailedTests: number;
+  testResults: { status: string; message: string; assertionResults: { status: string; fullName: string; failureMessages: string[] }[] }[];
+}
+
+/** Reads Jest's --json output; a suite with a message but no tests did not compile or crashed. */
+export function parseJestJson(json: JestJson): Omit<JestRun, "lineCoverage"> {
+  const ran = json.testResults.length > 0 && json.testResults.every((suite) => suite.assertionResults.length > 0 || !suite.message);
+  const failing = json.testResults.flatMap((suite) => suite.assertionResults.filter((test) => test.status === "failed"));
+  const suiteErrors = json.testResults.filter((suite) => suite.assertionResults.length === 0 && suite.message).map((suite) => suite.message);
+  return {
+    ran,
+    passed: json.numPassedTests,
+    failed: json.numFailedTests,
+    failedTitles: failing.map((test) => test.fullName),
+    failureMessages: [...suiteErrors, ...failing.flatMap((test) => test.failureMessages)].map((message) => message.split("\n").slice(0, 8).join("\n")),
+  };
+}
+
+/** Runs the given test files only (`--runTestsByPath`), never the whole suite. */
+export const runJest: RunJest = async (target, testPaths, options = {}) => {
+  const out = await mkdtemp(join(tmpdir(), "night-shift-jest-"));
+  try {
+    const args = ["jest", "--ci", "--runTestsByPath", ...testPaths, "--json", `--outputFile=${join(out, "result.json")}`];
+    if (options.coverageFor) {
+      args.push("--coverage", `--collectCoverageFrom=${options.coverageFor}`, "--coverageReporters=json-summary", `--coverageDirectory=${join(out, "coverage")}`);
+    }
+    // Jest exits 1 when a test fails; the JSON file is the answer either way.
+    await new Promise<void>((resolve) => {
+      execFile("npx", args, { cwd: target, env: { ...childEnv("npx"), CI: "1" }, timeout: options.timeoutMs ?? 300_000, maxBuffer: 64 * 1024 * 1024 }, () => resolve());
+    });
+    const text = await readFile(join(out, "result.json"), "utf8").catch(() => "");
+    if (!text) return { ran: false, passed: 0, failed: 0, failedTitles: [], failureMessages: ["jest wrote no result (timeout or crash)"] };
+    const result: JestRun = parseJestJson(JSON.parse(text) as JestJson);
+    if (options.coverageFor) {
+      const summary = await readFile(join(out, "coverage", "coverage-summary.json"), "utf8").catch(() => "");
+      if (summary) result.lineCoverage = (JSON.parse(summary) as { total: { lines: { pct: number } } }).total.lines.pct;
+    }
+    return result;
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+};

@@ -17,8 +17,9 @@ import { buildReceipt, formatReceipt, resumedStageNames } from "./receipt.js";
 import { STAGES, type Stage } from "./stage-names.js";
 export { STAGES, type Stage } from "./stage-names.js";
 import { appendSpend, assertCallBudget, guardModelProvider, modelSpendHook, nightSpentUsd, overBudget, stageSpentUsd } from "./budget.js";
-import { stageStatus, stageSucceeded, stoppedForBudget } from "./stage-success.js";
+import { stageError, stageStatus, stageSucceeded, stoppedForBudget } from "./stage-success.js";
 import { defaultGitDependencies, nightItemId, prepareItem, removeStaleIndexLock, type GitDependencies } from "./git.js";
+import { buildStageWork, type WorkContext } from "../work/stage-work.js";
 export { stageSucceeded } from "./stage-success.js";
 
 const execFileAsync = promisify(execFile);
@@ -44,8 +45,7 @@ export interface ReportResult { report: string; note: string }
 export interface StageRefs { tirionSession?: string; sha?: string; sonarAnalysis?: string }
 export type StageResult = StageRefs & (ScoutResult | TestResult | SabotageResult | FixResult | GateResult | TimeMachineResult | ReportResult | { status: "not built" | "no more files" });
 export type StageWork = (handoff: Handoff) => Promise<StageResult>;
-// The stages that do real work. None yet: Phase 3 adds them here.
-const BUILT_STAGES: Partial<Record<Stage, StageWork>> = {};
+const WRITER = "night-shift-writer";
 
 export type AttemptDecision = { kind: "done" } | { kind: "run"; attempt: number; waitMs: number; series: number } | { kind: "gaveUp"; reason: string } | { kind: "budget" };
 export type FailurePauseDecision = { kind: "none" } | { kind: "pause"; waitMs: number; recordId: string };
@@ -157,6 +157,10 @@ export interface CrewOptions {
   gitDependencies?: GitDependencies;
   demo?: boolean;
   stageWork?: Partial<Record<Stage, StageWork>>;
+  /** Build the real stages (Scout, Tester, Saboteur, Time Machine, report) when no stageWork is given. The CLI turns this on. */
+  realStages?: boolean;
+  /** Overrides for the real stages' dependencies (tests). */
+  work?: Partial<Pick<WorkContext, "fileMeasures" | "runJest" | "pastBugLimit">>;
 }
 
 function makeScriptedModel(id = "scripted") {
@@ -178,24 +182,34 @@ function createStageAgent(stage: Stage, model: string, delayMs: number, stageWor
       name: `${stage}_work`,
       description: `Perform ${stage} and return its result as JSON.`,
       inputSchema: { handoff: "string" },
+      // A thrown error would go back to the model, which calls the tool again (and pays again) up to its turn limit.
+      // So a failure is a normal result with status "failed": the stage ends at once and the crew retries it.
       execute: async ({ handoff }: { handoff: string }) => {
-        const data = JSON.parse(handoff) as Handoff;
-        if (stageCostUsd && !(stage === "report" && data.stopped === "budget")) await appendSpend(stateDir, { at: now().toISOString(), source: "tool", item: data.item, stage, usd: stageCostUsd });
-        const failedAttempts = (failStage?.item === data.item || failStage?.item === "*") && failStage.stage === stage ? (failStage.times ?? Number.POSITIVE_INFINITY) : 0;
-        if (failedAttempts > 0) {
-          const attempt = data.attempt ?? 1;
-          if (attempt + Number(data.series ?? 0) * 3 <= failedAttempts) throw new Error("injected stage failure");
-        }
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-        return (await stageWork[stage]?.(data) ?? { status: "not built" }) as unknown as JsonObject;
+        try { return await runStage(handoff); }
+        catch (error) { return { status: "failed", error: error instanceof Error ? error.message : String(error) }; }
       },
     });
+    const runStage = async (handoff: string): Promise<JsonObject> => {
+      const data = JSON.parse(handoff) as Handoff;
+      if (stageCostUsd && !(stage === "report" && data.stopped === "budget")) await appendSpend(stateDir, { at: now().toISOString(), source: "tool", item: data.item, stage, usd: stageCostUsd });
+      const failedAttempts = (failStage?.item === data.item || failStage?.item === "*") && failStage.stage === stage ? (failStage.times ?? Number.POSITIVE_INFINITY) : 0;
+      if (failedAttempts > 0) {
+        const attempt = data.attempt ?? 1;
+        if (attempt + Number(data.series ?? 0) * 3 <= failedAttempts) throw new Error("injected stage failure");
+      }
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      return (await stageWork[stage]?.(data) ?? { status: "not built" }) as unknown as JsonObject;
+    };
     return agent({
       id: localReport ? "night-shift-report-local" : `night-shift-${stage}`,
       name: localReport ? "Night Shift report-local" : `Night Shift ${stage}`,
       instructions: `You are the ${stage} stage. Call your one tool exactly once with the supplied handoff, then answer with its JSON result.`,
       model,
       tools: [stageTool],
+      // The tool's result is the stage's answer: no second model call, and the work never runs twice.
+      toolUseBehavior: "stop_on_first_tool",
+      // No agent asks another: otherwise Omega offers the writer an ask_agent tool.
+      askPolicy: { from: "none" },
     });
 }
 
@@ -410,8 +424,23 @@ export async function runCrew(options: CrewOptions): Promise<void> {
     onSettle: modelSpendHook(stateDir, () => spendContext),
     onConfigError: (error) => { configError = error; },
   });
-  const agents = createStageAgents(model.id, options.config.model === "scripted" ? delayMs : 0, options.stageWork ?? BUILT_STAGES, stateDir, now, options.failStage, options.stageCostUsd);
-  const app = createOmega({ providers: [provider, reportProvider], agents, journal: false });
+  // A scripted night has no model to write tests with, so its stages report "not built".
+  let writeText: ((prompt: string) => Promise<string>) | undefined;
+  const stageWork = options.stageWork ?? (options.config.model === "scripted" || !options.realStages ? {} : buildStageWork({
+    config: options.config, target, stateDir, runDir, publicId: (item) => nightItemId(started, item), ...options.work,
+    write: (prompt) => {
+      if (!writeText) throw new Error("the writer model is not ready");
+      return writeText(prompt);
+    },
+  }));
+  const agents = createStageAgents(model.id, options.config.model === "scripted" ? delayMs : 0, stageWork, stateDir, now, options.failStage, options.stageCostUsd);
+  const writer = agent({ id: WRITER, name: "Night Shift writer", model: model.id, instructions: "You write and repair Jest test files in TypeScript. Follow the rules in each request exactly and answer with one ts code block.", tools: [], askPolicy: { from: "none" } });
+  const app = createOmega({ providers: [provider, reportProvider], agents: [...agents, writer], journal: false });
+  // Runs inside a stage, so the budget guard counts it against that stage.
+  writeText = async (prompt) => {
+    await assertCallBudget(stateDir, options.config, logTorn);
+    return String((await app.run(WRITER, prompt)).content ?? "");
+  };
   const controller = new DurableRunController({ runtime: app.runtime, store });
   const maxTime = options.config.hours * 60 * 60 * 1000;
   const rows = buildReceipt(await store.list());
@@ -561,7 +590,8 @@ export async function runCrew(options: CrewOptions): Promise<void> {
       }
       const previous = STAGES.slice(0, STAGES.indexOf(stage)).flatMap((prior) => {
         const record = succeeded.find((entry) => entry.metadata?.stage === prior);
-        return record ? [{ stage: prior, output: parseResult(record.output?.content) }] : [];
+        // The tool's own result, not the model's retelling of it.
+        return record ? [{ stage: prior, output: parseResult(record.output?.toolResults?.[0]?.content) }] : [];
       });
       Object.assign(spendContext, { item, stage });
       let stageRun: DurableRunRecord | undefined;
@@ -645,9 +675,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
         }
         stageRun = (await store.list()).find(isThisRun);
         if (stageRun?.status === "succeeded" && !stageSucceeded(stageRun)) {
-          const toolResults = stageRun.output?.toolResults ?? [];
-          const error = toolResults.length === 1 && !toolResults[0]?.ok ? toolResults[0].error ?? "stage tool failed" : "tool must run exactly once";
-          stageRun = await store.update(stageRun.id, { status: "failed", error });
+          stageRun = await store.update(stageRun.id, { status: "failed", error: stageError(stageRun) });
         }
         if (stageRun && stoppedForBudget(stageRun)) {
           budgetStopped = true;
