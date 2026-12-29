@@ -36,6 +36,7 @@ export async function saveItemResult(runDir: string, result: ItemResult): Promis
 const sum = (results: readonly ItemResult[], key: keyof ItemResult) => results.reduce((total, result) => total + (typeof result[key] === "number" ? result[key] as number : 0), 0);
 const percent = (part: number, whole: number) => whole ? `${Math.round((part / whole) * 100)}%` : "n/a";
 const value = (number: number | undefined, suffix = "") => number === undefined ? "–" : `${number}${suffix}`;
+const ratio = (part: number | undefined, whole: number | undefined) => whole ? `${part ?? 0}/${whole}` : "–";
 
 /** The night in numbers: what went wrong first, then what it did. */
 export function formatReport(results: readonly ItemResult[]): string {
@@ -63,7 +64,7 @@ export function formatReport(results: readonly ItemResult[]): string {
     "", "## Per file",
     "| File | Coverage before | New tests alone | Tests | Mutants caught | Past bugs | Cost |",
     "|---|---|---|---|---|---|---|",
-    ...results.map((result) => `| \`${result.file}\` | ${value(result.coverageBefore, "%")} | ${value(result.newTestsCoverage, "%")} | ${value(result.cases)} | ${result.mutantsTotal ? `${result.mutantsCaught}/${result.mutantsTotal}` : "–"} | ${result.pastBugsChecked ? `${result.pastBugsCaught}/${result.pastBugsChecked}` : "–"} | $${result.costUsd.toFixed(2)} |`),
+    ...results.map((result) => `| \`${result.file}\` | ${value(result.coverageBefore, "%")} | ${value(result.newTestsCoverage, "%")} | ${value(result.cases)} | ${ratio(result.mutantsCaught, result.mutantsTotal)} | ${ratio(result.pastBugsCaught, result.pastBugsChecked)} | $${result.costUsd.toFixed(2)} |`),
     "",
   ].join("\n");
 }

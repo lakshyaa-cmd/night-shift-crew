@@ -8,6 +8,8 @@ import { stageSpentUsd } from "../crew/budget.js";
 import { STAGES, type Stage } from "../crew/stage-names.js";
 import type { Handoff, StageResult, StageWork } from "../crew/stages.js";
 import { createSonarClient, sonarProjectKey, type FileMeasures } from "../sonar/client.js";
+
+const compileNote = (invalid: number) => (invalid ? ` (${invalid} did not compile)` : "");
 import { runJest as defaultRunJest, type RunJest } from "./jest.js";
 import { writeReport, type ItemResult } from "./report.js";
 import { runSabotage, type SabotageReport } from "./sabotage.js";
@@ -71,7 +73,7 @@ export function buildStageWork(ctx: WorkContext): Partial<Record<Stage, StageWor
       const { testFile } = needTests(handoff, "sabotage");
       const verify = async () => { await execFileAsync("git", ["diff", "--exit-code", "--", handoff.file], { cwd: ctx.target, env: childEnv("git") }); };
       const report = await runSabotage(ctx.target, handoff.file, [testFile], ctx.config.sabotageMutants, runJest, verify);
-      const result: SabotageOutput = { ...report, note: `caught ${report.caught} of ${report.total} planted bugs${report.invalid ? ` (${report.invalid} did not compile)` : ""}` };
+      const result: SabotageOutput = { ...report, note: `caught ${report.caught} of ${report.total} planted bugs${compileNote(report.invalid)}` };
       return result as unknown as StageResult;
     },
     timeMachine: async (handoff) => {

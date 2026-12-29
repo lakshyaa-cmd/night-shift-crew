@@ -31,7 +31,9 @@ export async function runSabotage(target: string, sourceFile: string, testPaths:
     for (const mutant of chosen) {
       await writeFile(path, applyMutant(original, mutant));
       const run = await runJest(target, testPaths);
-      const outcome = !run.ran ? "invalid" : run.failed > 0 ? "caught" : "survived";
+      let outcome: "invalid" | "caught" | "survived" = "survived";
+      if (!run.ran) outcome = "invalid";
+      else if (run.failed > 0) outcome = "caught";
       for (const title of run.failedTitles) useful.add(title);
       mutants.push({ line: mutant.line, description: mutant.description, outcome });
     }

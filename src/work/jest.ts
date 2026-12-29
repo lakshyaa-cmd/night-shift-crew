@@ -44,13 +44,14 @@ export function parseJestJson(json: JestJson): Omit<JestRun, "lineCoverage"> {
 export const runJest: RunJest = async (target, testPaths, options = {}) => {
   const out = await mkdtemp(join(tmpdir(), "night-shift-jest-"));
   try {
-    const args = ["jest", "--ci", "--runTestsByPath", ...testPaths, "--json", `--outputFile=${join(out, "result.json")}`];
+    // Jest's own script from the target's node_modules, run by this Node: no command looked up on PATH.
+    const args = [join(target, "node_modules", "jest", "bin", "jest.js"), "--ci", "--runTestsByPath", ...testPaths, "--json", `--outputFile=${join(out, "result.json")}`];
     if (options.coverageFor) {
       args.push("--coverage", `--collectCoverageFrom=${options.coverageFor}`, "--coverageReporters=json-summary", `--coverageDirectory=${join(out, "coverage")}`);
     }
     // Jest exits 1 when a test fails; the JSON file is the answer either way.
     await new Promise<void>((resolve) => {
-      execFile("npx", args, { cwd: target, env: { ...childEnv("npx"), CI: "1" }, timeout: options.timeoutMs ?? 300_000, maxBuffer: 64 * 1024 * 1024 }, () => resolve());
+      execFile(process.execPath, args, { cwd: target, env: { ...childEnv("jest"), CI: "1" }, timeout: options.timeoutMs ?? 300_000, maxBuffer: 64 * 1024 * 1024 }, () => resolve());
     });
     const text = await readFile(join(out, "result.json"), "utf8").catch(() => "");
     if (!text) return { ran: false, passed: 0, failed: 0, failedTitles: [], failureMessages: ["jest wrote no result (timeout or crash)"] };

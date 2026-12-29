@@ -35,8 +35,11 @@ function importPath(fromFile: string, toFile: string): string {
 
 /** The code of the first ```ts block, or the whole answer when there is none. */
 export function extractCode(answer: string): string {
-  const block = /```(?:ts|typescript)?\s*\n([\s\S]*?)```/.exec(answer);
-  return `${(block ? block[1]! : answer).trim()}\n`;
+  // Plain string search, not a regex: a model's answer can be long, and a backtracking regex is slow on it.
+  const open = answer.indexOf("```");
+  const bodyStart = open < 0 ? -1 : answer.indexOf("\n", open);
+  const close = bodyStart < 0 ? -1 : answer.indexOf("```", bodyStart);
+  return `${(close < 0 ? answer : answer.slice(bodyStart + 1, close)).trim()}\n`;
 }
 
 export function suspectedBugs(code: string): string[] {
@@ -46,9 +49,10 @@ export function suspectedBugs(code: string): string[] {
 /** A test from the repo near the file, as a style example (same locale folder first). */
 async function exampleTest(target: string, sourceFile: string): Promise<{ path: string; code: string } | undefined> {
   const locale = /^src\/locales\/([^/]+)\//.exec(sourceFile)?.[1];
-  for (const dir of [locale && join("test", locale), "test"].filter((value): value is string => !!value)) {
+  const dirs = locale ? [join("test", locale), "test"] : ["test"];
+  for (const dir of dirs) {
     const entries = await readdir(join(target, dir)).catch(() => []);
-    const file = entries.filter((entry) => entry.endsWith(".test.ts")).sort()[0];
+    const file = entries.filter((entry) => entry.endsWith(".test.ts")).sort((a, b) => a.localeCompare(b))[0];
     if (file) return { path: posix.join(dir, file), code: (await readFile(join(target, dir, file), "utf8")).slice(0, MAX_EXAMPLE_CHARS) };
   }
   return undefined;
@@ -117,7 +121,7 @@ export async function writeTests(target: string, sourceFile: string, write: Writ
     if (round >= maxRepairs) {
       // Never leave a failing test file behind in the target repo.
       await rm(path, { force: true });
-      throw new Error(`tests for ${sourceFile} still fail after ${maxRepairs} repairs: ${broken ? "suite does not compile" : `${failing.length} failing, ${flaky.length} flaky`}`);
+      throw new Error(`tests for ${sourceFile} still fail after ${maxRepairs} repairs: ${broken ? "suite does not compile" : String(failing.length) + " failing, " + String(flaky.length) + " flaky"}`);
     }
     const failures = broken ? broken.failureMessages : runs.flatMap((run) => run.failureMessages);
     code = extractCode(await write(repairPrompt(code, [...new Set(failures)], flaky)));
