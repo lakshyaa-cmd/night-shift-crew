@@ -16,7 +16,7 @@ import { readItemResults } from "./work/report.js";
 /** The newest dated folder under `runsDir`, or undefined when there is none. */
 export async function newestRunDir(runsDir: string): Promise<string | undefined> {
   const names = (await readdir(runsDir, { withFileTypes: true }).catch(() => []))
-    .filter((entry) => entry.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(entry.name)).map((entry) => entry.name).sort();
+    .filter((entry) => entry.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(entry.name)).map((entry) => entry.name).sort((a, b) => a.localeCompare(b));
   return names.length ? join(runsDir, names[names.length - 1]) : undefined;
 }
 
