@@ -481,3 +481,9 @@
 2026-12-29T23:45:44+05:30 | test | test | src/locales/ar/parsers/ARCasualTimeParser.ts | - | - | - | - | attempt 2/3 of test failed: tests for src/locales/ar/parsers/ARCasualTimeParser.ts still fail after 2 repairs: 2 failing, 0 flaky; attempt 3/3 in 300s
 2026-12-29T23:45:44+05:30 | test | test | src/locales/ar/parsers/ARCasualTimeParser.ts | - | - | - | - | waiting 300s more before attempt 3/3
 2026-12-29T23:50:44+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-47 at baf6f03
+2026-12-29T23:51:38+05:30 | crew | run-log | - | - | - | - | - | run log committed on feat/dashboard, not pushed
+2026-12-29T23:51:38+05:30 | test | test | src/locales/ar/parsers/ARCasualTimeParser.ts | - | - | - | - | gave up item-47 at test after 3/3 attempts: tests for src/locales/ar/parsers/ARCasualTimeParser.ts still fail after 2 repairs: suite does not compile
+2026-12-29T23:51:43+05:30 | report | report | src/locales/ar/parsers/ARCasualTimeParser.ts | - | - | - | - | handoff item-47: report complete; cost $0.00, total $1.61
+2026-12-29T23:51:44+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2041-48 at baf6f03
+2026-12-29T23:51:45+05:30 | crew | model | - | - | - | - | - | stopped: model unavailable: Model provider google:gemini-3.5-flash-lite failed: 429 You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistud...
+2026-12-29T23:52:04+05:30 | report | report | - | - | - | - | - | morning report written without a model; 1 item(s) stopped before their report

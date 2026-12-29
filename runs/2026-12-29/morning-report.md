@@ -13,6 +13,8 @@
 - item-36 `src/locales/es/parsers/ESWeekdayParser.ts`: gave up at test: tests for src/locales/es/parsers/ESWeekdayParser.ts still fail after 2 repairs: suite does not compile
 - item-45 `src/locales/sv/parsers/SVCasualDateParser.ts`: gave up at test: Model provider google:gemini-3.5-flash-lite stream ended before a finish_reason or [DONE] (chat.completions): the answer is incomplete.
 - item-46 `src/locales/fr/parsers/FRCasualDateParser.ts`: gave up at test: tests for src/locales/fr/parsers/FRCasualDateParser.ts still fail after 2 repairs: 1 failing, 0 flaky
+- item-47 `src/locales/ar/parsers/ARCasualTimeParser.ts`: gave up at test: tests for src/locales/ar/parsers/ARCasualTimeParser.ts still fail after 2 repairs: suite does not compile
+- item-48: gave up at scout: model unavailable: Model provider google:gemini-3.5-flash-lite failed: 429 You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistud...
 
 ## Needs your attention
 - `src/locales/zh/hant/parsers/ZHHantTimeExpressionParser.ts`: The parser fails to apply the afternoon modifier correctly to the end time in ranges like 下午1點到3點, returning hour 3 instead of 15.
@@ -31,12 +33,12 @@
 - `src/locales/it/parsers/ITWeekdayParser.ts`: ITWeekdayParser incorrectly matches 'questo anno' as a weekday/weekend relative expression.
 
 ## Summary
-- Files with new tests: 34 of 46
+- Files with new tests: 34 of 48
 - Tests kept (each passed 3 runs in a row): 191
 - Planted bugs caught (mutation score): 248/536 (46%)
 - Real past bugs the tests would have caught: 3/24
 - Flaky tests removed: 0
-- Model spend: $1.57 ($0.05 per tested file)
+- Model spend: $1.65 ($0.05 per tested file)
 
 ## Per file
 | File | Coverage before | New tests alone | Tests | Mutants caught | Past bugs | Cost |
@@ -87,3 +89,5 @@
 | `src/locales/ko/parsers/KOTimeExpressionParser.ts` | 86.8% | 96.29% | 3 | 11/19 | – | $0.01 |
 | `src/locales/sv/parsers/SVCasualDateParser.ts` | 87% | – | – | – | – | $0.07 |
 | `src/locales/fr/parsers/FRCasualDateParser.ts` | 87.5% | – | – | – | – | $0.03 |
+| `src/locales/ar/parsers/ARCasualTimeParser.ts` | 90.5% | – | – | – | – | $0.04 |
+| `` | – | – | – | – | – | $0.04 |
