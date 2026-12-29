@@ -130,3 +130,51 @@ it("puts a file whose tests never pass in the morning report, and uses the run's
   // No failing test file is left in the target.
   await expect(readFile(join(target, "test/night-shift/a.test.ts"), "utf8")).rejects.toThrow();
 });
+
+it("stops the night at the first call when the model is gone, and still writes the morning report", async () => {
+  vi.stubEnv("GEMINI_API_KEY", "dummy-key");
+  const { ModelProviderHttpError } = await import("@future-agi/omega-core");
+  let calls = 0;
+  paidStub.provider = {
+    id: "google:gemini-2.5-flash", supports: ["text"], honorsMaxOutputTokens: true, billing: "paid", hardBudget: { estimateInputTokens: () => 1000 },
+    generate: async () => {
+      calls += 1;
+      throw new ModelProviderHttpError('Model provider google:gemini-2.5-flash failed: 404 [{ "error": { "code": 404, "message": "This model models/gemini-2.5-flash is no longer available to new users.", "status": "NOT_FOUND" } } ]', 404);
+    },
+  } as ModelProvider;
+  const root = await tempDir();
+  const runsDir = join(root, "runs");
+  await expect(runCrew({
+    config: { ...baseConfig, targetRepoPath: await initTarget(root), model: "google:gemini-2.5-flash", maxFiles: 3 },
+    runsDir, stateDir: join(runsDir, "state"), delayMs: 0, retryDelaysMs: [60_000, 300_000], now: () => new Date("2026-12-20T12:00:00.000Z"),
+    stageWork: { scout: async () => ({ file: "src/a.ts", note: "picked" }), report: async () => ({ report: "unused", note: "unused" }) },
+  })).rejects.toThrow("model unavailable");
+  expect(calls).toBe(1);
+  const timeline = await readFile(join(runsDir, "2026-12-20/timeline.log"), "utf8");
+  expect(timeline).toContain("stopped: model unavailable: Model provider google:gemini-2.5-flash failed: 404 This model models/gemini-2.5-flash is no longer available to new users.");
+  expect(timeline).not.toContain("waiting 60s");
+  const report = await readFile(join(runsDir, "2026-12-20/morning-report.md"), "utf8");
+  expect(report).toContain("- item-1: gave up at scout: model unavailable: Model provider google:gemini-2.5-flash failed: 404 This model models/gemini-2.5-flash is no longer available to new users.");
+  expect(report).toContain("- Files with new tests: 0 of 1");
+});
+
+it("writes the morning report when Scout gives up, though no file was picked", async () => {
+  vi.stubEnv("GEMINI_API_KEY", "dummy-key");
+  paidStub.provider = {
+    id: "google:gemini-2.5-flash", supports: ["text"], honorsMaxOutputTokens: true, billing: "paid", hardBudget: { estimateInputTokens: () => 1000 },
+    generate: async (request: ModelRequest) => {
+      const selected = request.tools[0]!;
+      return { content: "", usage: { inputTokens: 100, outputTokens: 10, totalTokens: 110 }, toolCalls: [{ id: `call-${selected.name}`, name: selected.name, arguments: { handoff: request.messages.at(-1)!.content as string } }] };
+    },
+  } as ModelProvider;
+  const root = await tempDir();
+  const runsDir = join(root, "runs");
+  await runCrew({
+    config: { ...baseConfig, targetRepoPath: await initTarget(root), model: "google:gemini-2.5-flash", maxFiles: 1 },
+    runsDir, stateDir: join(runsDir, "state"), delayMs: 0, retryDelaysMs: [0, 0], now: () => new Date("2026-12-20T12:00:00.000Z"),
+    stageWork: { scout: async () => { throw new Error("SonarQube Cloud answered HTTP 401"); }, report: async () => ({ report: "unused", note: "unused" }) },
+  });
+  const report = await readFile(join(runsDir, "2026-12-20/morning-report.md"), "utf8");
+  expect(report).toContain("- item-1: gave up at scout: SonarQube Cloud answered HTTP 401");
+  expect(await readFile(join(runsDir, "2026-12-20/timeline.log"), "utf8")).toContain("morning report written without a model; 1 item(s) stopped before their report");
+});

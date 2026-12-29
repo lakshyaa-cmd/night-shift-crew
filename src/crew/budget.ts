@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  createRunCappedModelProvider, createSpendBudgetedModelProvider, createSpendBudgetLedger, OmegaSpendBudgetExceededError,
+  createRunCappedModelProvider, createSpendBudgetedModelProvider, createSpendBudgetLedger, ModelProviderHttpError, OmegaSpendBudgetExceededError,
   type ModelProvider, type ModelRequest, type ModelStreamEvent, type OmegaSpendAttemptSettlement,
 } from "@future-agi/omega-core";
 import { ConfigLoadError, type NightshiftConfig } from "../config.js";
@@ -73,6 +73,30 @@ export interface SpendMeter {
   onConfigError?: (error: ConfigLoadError) => void;
 }
 
+/** The most output tokens one model call may use: room for a whole test file, thinking included. */
+export const MODEL_OUTPUT_TOKENS = 16_384;
+
+/** True when the model's answer was cut off: its stream ended before a finish reason, or it stopped at the output cap. */
+export function incompleteAnswer(error: unknown): boolean {
+  const text = error instanceof Error ? error.message : String(error);
+  return /stream ended before a finish_reason|answer is incomplete|after accepting a maxOutputTokens cap/i.test(text);
+}
+
+/**
+ * True for a model answer that no retry can change: 401 or 403 (the key), 404 (the model is gone or
+ * not open to this account) and a 429 for spent quota. Looks through wrapped errors' causes.
+ */
+export function permanentModelError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current; depth += 1) {
+    if (current instanceof ModelProviderHttpError) {
+      return current.status === 401 || current.status === 403 || current.status === 404 || current.status === 429 && !current.refused;
+    }
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return false;
+}
+
 export function guardModelProvider(
   provider: ModelProvider,
   stateDir: string,
@@ -81,18 +105,25 @@ export function guardModelProvider(
   meter?: SpendMeter,
 ): ModelProvider {
   // Built for each call, so the night ledger starts from all spend so far, tools and Tirion included.
-  const forCall = async (): Promise<ModelProvider> => {
+  const forCall = async (outputTokens = MODEL_OUTPUT_TOKENS): Promise<ModelProvider> => {
     const usd = await nightSpentUsd(stateDir, onTorn, cfg.maxCallUsd);
     if (overBudget(usd, cfg)) throw new Error("stopped: budget");
     if (!meter) return provider;
+    // Without reserveOutputTokens Omega sends maxOutputTokens 1024 to routes that declare no limit, too few for a test file.
     const night = createSpendBudgetedModelProvider(provider, createSpendBudgetLedger({
-      policy: { maxRunUsd: cfg.budgetUsd, mode: "block" },
+      policy: { maxRunUsd: cfg.budgetUsd, mode: "block", reserveOutputTokens: outputTokens },
       initialSpend: { inputTokens: 0, outputTokens: 0, totalTokens: 0, usd },
       onSettle: meter.onSettle,
     }));
-    return createRunCappedModelProvider(night, createSpendBudgetLedger({ policy: { maxRunUsd: cfg.maxCallUsd, mode: "block" } }));
+    return createRunCappedModelProvider(night, createSpendBudgetLedger({ policy: { maxRunUsd: cfg.maxCallUsd, mode: "block", reserveOutputTokens: outputTokens } }));
   };
   const refusal = async (error: unknown): Promise<unknown> => {
+    if (permanentModelError(error)) {
+      // A missing model, a bad key or a spent quota fails every later call too, so the night stops now.
+      const configError = new ConfigLoadError(`model unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      meter?.onConfigError?.(configError);
+      return configError;
+    }
     if (!(error instanceof OmegaSpendBudgetExceededError)) return error;
     if (error.dimension === "usd" || error.dimension === "tokens") {
       // Under budget only the per-call cap can have refused: that fails this attempt, not the night.
@@ -122,7 +153,12 @@ export function guardModelProvider(
     countTokens: provider.countTokens?.bind(provider),
     generate: async (request: ModelRequest) => {
       try { return await (await forCall()).generate(request); }
-      catch (error) { throw await refusal(error); }
+      catch (error) {
+        if (!incompleteAnswer(error)) throw await refusal(error);
+        // A cut-off answer gets one more try at once, with twice the room.
+        try { return await (await forCall(MODEL_OUTPUT_TOKENS * 2)).generate(request); }
+        catch (retryError) { throw await refusal(retryError); }
+      }
     },
     stream: provider.stream && async function* (request: ModelRequest): AsyncIterable<ModelStreamEvent> {
       try { yield* (await forCall()).stream!(request); }
