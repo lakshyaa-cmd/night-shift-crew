@@ -6,3 +6,15 @@
 2026-12-29T19:56:57+05:30 | scout | scout | - | - | - | - | - | waiting 300s more before attempt 3/3
 2026-12-29T20:01:57+05:30 | scout | scout | - | - | - | - | - | gave up item-1 at scout after 3/3 attempts: Model provider google:gemini-2.5-flash failed: 404 [{   "error": {     "code": 404,     "message": "This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",     "status": "NOT_FOUND"   } } ]
 2026-12-29T20:01:57+05:30 | crew | files | - | - | - | - | - | stopped: maxFiles reached
+2026-12-29T20:04:16+05:30 | crew | resume | - | - | - | - | - | resume receipt: fresh start, nothing to resume
+2026-12-29T20:04:17+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2004-1 at baf6f03
+2026-12-29T20:04:20+05:30 | scout | scout | src/locales/zh/hant/parsers/ZHHantTimeExpressionParser.ts | - | - | - | - | handoff item-1: scout complete; cost $0.00, total $0.00
+2026-12-29T20:04:35+05:30 | test | test | src/locales/zh/hant/parsers/ZHHantTimeExpressionParser.ts | - | - | - | - | attempt 1/3 of test failed: Model provider google:gemini-3.5-flash-lite stream ended before a finish_reason or [DONE] (chat.completions): the answer is incomplete.; attempt 2/3 in 60s
+2026-12-29T20:04:35+05:30 | test | test | src/locales/zh/hant/parsers/ZHHantTimeExpressionParser.ts | - | - | - | - | waiting 60s more before attempt 2/3
+2026-12-29T20:05:35+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2004-1 at baf6f03
+2026-12-29T20:05:45+05:30 | test | test | src/locales/zh/hant/parsers/ZHHantTimeExpressionParser.ts | - | - | - | - | attempt 2/3 of test failed: call refused by the per-call cap (Provider reported 1043 output tokens after accepting a maxOutputTokens cap of 1024.); attempt 3/3 in 300s
+2026-12-29T20:05:45+05:30 | test | test | src/locales/zh/hant/parsers/ZHHantTimeExpressionParser.ts | - | - | - | - | waiting 300s more before attempt 3/3
+2026-12-29T20:10:45+05:30 | crew | git | - | - | baf6f03 | - | - | prepared night-shift/20261229-2004-1 at baf6f03
+2026-12-29T20:11:11+05:30 | test | test | src/locales/zh/hant/parsers/ZHHantTimeExpressionParser.ts | - | - | - | - | gave up item-1 at test after 3/3 attempts: tests for src/locales/zh/hant/parsers/ZHHantTimeExpressionParser.ts still fail after 2 repairs: 1 failing, 0 flaky
+2026-12-29T20:11:16+05:30 | report | report | src/locales/zh/hant/parsers/ZHHantTimeExpressionParser.ts | - | - | - | - | handoff item-1: report complete; cost $0.00, total $0.02
+2026-12-29T20:11:16+05:30 | crew | files | - | - | - | - | - | stopped: maxFiles reached
