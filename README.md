@@ -1,111 +1,95 @@
 # Night Shift Crew
 
-A team of AI agents that works overnight on a real open-source TypeScript repo. For each weakly tested file it writes Jest tests, keeps only the ones that pass three runs in a row, and then checks whether they are any good: it plants small bugs to see if the tests catch them, and replays the repo's real past bug fixes to see if the tests would have caught those. In the morning it leaves a short report with the numbers and anything that looked like a real bug.
+AI agents that write tests for Python and machine learning code overnight, then check whether those tests are any good.
 
-The target repo is a fork of [chrono](https://github.com/wanasit/chrono), a natural-language date parser with about 1,200 commits of history.
+ML code often fails silently: a wrong `axis`, a missing `model.eval()` or a scaler fitted on test data doesn't crash, it just makes the results wrong. So the crew doesn't stop at coverage. It plants bugs like these to see if its tests notice, and replays the repo's real past bug fixes to see if the tests would have caught them. In the morning it leaves a short report.
 
-## Status
-- **Built and tested:** Scout, Tester, Saboteur, Bug Time Machine and Reporter, written for Gemini through [Omega](https://github.com/future-agi/omega) and tested end to end with a stand-in model. Crash recovery, the resume receipt and the budget guard. `npm run eval` scores any test file with the same metrics, with no model.
-- **Not built yet:** Fixer (fix safe SonarQube issues) and Gatekeeper (open one PR and accept it only if the SonarQube quality gate passes). Both report `not built` in the log.
-- **Not done yet:** a full run on Gemini. The first tries (Dec 29, 2026) stopped at Scout, because Gemini 2.5 Flash is closed to new API keys, and then at the Tester, because each call could write only 1,024 tokens. Both are fixed; until a night finishes, the only real numbers below are a baseline from chrono's own tests.
+```bash
+nightcrew run https://github.com/karpathy/micrograd --with torch
+```
+
+## First results
+Short real runs on December 31, 2026, two files per repo, with Gemini 3.5 Flash-Lite:
+
+| File | Coverage before | From the new tests | Tests kept | Planted bugs caught | Past bugs caught |
+|---|---|---|---|---|---|
+| micrograd `nn.py` | 0% | 100% | 6 | 15/18 | none to replay |
+| micrograd `engine.py` | 97% | 100% | 9 | 18/20 (the repo's own tests: 17/20) | 1/1 |
+| einops `_torch_specific.py` | 67% | 60% | 5 | 10/20, with 2/2 ML bugs | 1/1 (1 could not run) |
+| einops `einops.py` | 94% | 50% | 8 | 7/20 | 0/2 (3 could not run) |
+
+The micrograd run cost about $0.01 and this einops run about $0.04. The micrograd past bug was a real autograd mistake in how gradients flowed back. On einops the new tests are still weak: they miss more than half of the planted bugs. An earlier einops run on `_backends.py` did worse, catching 3 of 20.
 
 ## How it works
 ```mermaid
 flowchart LR
-  subgraph item["One work item = one source file"]
-    direction LR
-    S[Scout] --> T[Tester] --> SA[Saboteur] --> F[Fixer] --> G[Gatekeeper] --> TM[Bug Time Machine] --> R[Reporter]
-  end
-  Sonar[(SonarQube Cloud)] -. coverage per file .-> S
-  T <-. write, then repair .-> M[[Gemini via Omega]]
-  T -- Jest x3 --> Repo[(target repo)]
+  S[Scout] --> T[Tester] --> SA[Saboteur] --> TM[Bug Time Machine] --> R[Reporter]
+  T <-. write, then repair .-> M[[Gemini]]
+  T -- pytest x3 --> Repo[(the crew's own clone)]
   SA -- one planted bug at a time --> Repo
-  TM -- git worktree at each past fix --> Repo
-  R --> Out[/morning-report.md + dashboard.html + voice summary/]
-  Store[(durable run store, runs/state)] --- item
-  classDef todo stroke-dasharray: 5 5,color:#888
-  class F,G todo
+  TM -- each past fix --> Repo
+  R --> Out[/report + dashboard + voice summary/]
 ```
 
-Each stage is an Omega agent with one tool, and each stage of each item is its own durable run, so a crash or `kill -9` resumes at the interrupted stage without redoing finished ones.
+1. **Scout** runs the repo's own tests once with `coverage` and picks the file with the most untested lines. It skips files that can't be imported here, such as those for an optional package.
+2. **Tester** gives the model the file and one of the repo's tests as a style example, with rules for ML code: fixed seeds, tolerances, tiny CPU-only data, arrays whose sides differ so a wrong axis shows. It runs the answer three times and sends failures back for repair, twice at most. Only a file whose tests all pass three runs in a row is kept. If the code itself looks wrong, the model must report a suspected bug instead of locking the wrong output in.
+3. **Saboteur** plants one bug at a time, using Python's `ast`, and checks whether a test fails.
+4. **Bug Time Machine** runs the new tests just before and just after each past bug fix to the file. A bug counts as caught only if a test fails before the fix and passes on it.
+5. **Reporter** writes `runs/<night>/`: `morning-report.md`, `dashboard.html`, `results.jsonl`, a spoken summary (recorded on a Mac) and the timeline.
 
-1. **Scout** picks the next source file from SonarQube Cloud: most uncovered lines first, then lowest coverage. A re-run of the same item gets the same file. With `coverageSource: jest` in nightshift.yml it reads the same numbers from one local Jest coverage run of the target instead, for a repo with no SonarQube Cloud project; the run happens once a night and is kept in `runs/state/coverage.json`.
-2. **Tester** gives the model the source file and an existing test from the same folder as a style example. It saves the answer as `test/night-shift/<path>.test.ts` and runs it three times. Failures go back to the model for repair (twice at most), and a test that fails only sometimes is marked flaky, with the model asked to delete it. The file is kept only if all of it passes three runs in a row; otherwise it is deleted. The model may fix a wrong test, but must never change an expectation to match the code's output: if the output looks wrong, it deletes the test and writes `// SUSPECTED BUG:` instead, and that line goes to the report. The Tester may only add test files; the crew checks that `src/` is untouched, then commits.
-3. **Saboteur** parses the source file with the TypeScript compiler and plants one small bug at a time: `<` to `<=`, `===` to `!==`, `&&` to `||`, `+` to `-`, a number plus one, `true` to `false`, or a negated `if`. A planted bug is *caught* if a test fails, or if the tests hang on it for 2 minutes (as mutation testing tools count it). Bugs that stop the file compiling are counted apart. The original file is always written back, also on Ctrl-C, and checked with `git diff`.
-4. **Bug Time Machine** finds the commits to this file whose message says "fix" or "bug" (a heuristic, so a "fix typo" commit counts too, and history from before a rename is missed). For each one it checks out the commit before the fix and the fix itself in a temporary git worktree, copies in the new tests, and runs them. A past bug counts as caught only if a test fails before the fix and passes after it.
-5. **Reporter** adds the item to `runs/<date>/morning-report.md`: what went wrong first, then suspected bugs, then the totals and a row per file. A file whose stage gave up still gets its line, with the reason. When an item stops before the Reporter, even at Scout, the crew writes the report itself at the end of the night, from a local template with no model. Each stage reads its input from its own durable run, never from the model's copy of it, so a model can't change a file name or a score on the way.
-   Next to the report it writes `dashboard.html`, one self-contained page with the night's numbers, the suspected bugs, a coverage bar per file and the timeline, and `spoken-summary.txt`, the same news in a few sentences. At the end of the night on a Mac it also records that summary as `voice-summary.m4a` with the built-in `say` voice, free and offline, and the page plays it. In any browser the page's **Read it to me** button reads the summary aloud. `npm run dashboard -- runs/<date> --open` rebuilds the page and the voice for any night, with no model.
+Each file's tests are committed to their own `night-shift/…` branch in the crew's clone. Nothing is pushed.
 
-## Metrics
-| Metric | What it tells you |
+### The bugs it plants
+| Kind | Examples |
 |---|---|
-| Line coverage from the new tests alone | How much of the file the tests run. Easy to make high with weak tests. |
-| Stability | Only tests that passed 3 runs in a row are kept. Flaky tests removed are counted. |
-| Mutation score | Planted bugs caught / planted bugs that compiled. Shows whether the tests check results, not just run code. |
-| Past bugs caught | Real bug fixes from the repo's history that the tests would have caught. |
-| Cost | Model spend per file, from the spend ledger. |
+| **ML** | wrong `axis`/`dim`, `mean` ↔ `sum`, `argmax` ↔ `argmin`, `softmax` ↔ `log_softmax`, `eval()` → `train()`, `no_grad` → `enable_grad`, `zero_grad()` or `detach()` removed, seed or `random_state` removed, `stratify` removed, scaler fitted on test data, `X_test` → `X_train` |
+| **General** | `<` ↔ `<=`, `==` ↔ `!=`, `and` ↔ `or`, `+` ↔ `-`, `*` ↔ `/`, a number plus one, `True` ↔ `False`, a negated condition |
 
-**Baseline: chrono's own tests** (`npm run eval`, Dec 29, 2026; 20 planted bugs and up to 5 past fixes per file, the same counts a night uses):
+Some planted bugs don't change the result, so 100% isn't always possible.
 
-| File | Tests | Line coverage | Mutation score | Past bugs caught |
-|---|---|---|---|---|
-| `it/parsers/ITRelativeDateFormatParser.ts` | `it_relative.test.ts` | 52% | 41% (7/17) | 0/1 |
-| `it/parsers/ITTimeExpressionParser.ts` | `it_time_exp.test.ts` | 56% | 15% (3/20) | 0/1 |
-| `ar/parsers/ARTimeExpressionParser.ts` | `ar_time_exp.test.ts` | 77% | 53% (8/15) | none found |
-| `zh/hant/parsers/ZHHantTimeExpressionParser.ts` | `zh_hant_time_exp.test.ts` | 70% | 42% (5/12) | 2/3 |
+### Honest numbers
+An earlier version of this project reported "0 of 39 past bugs caught". The real reason was that none of those 39 replays had run at all. So now "could not run" is always reported apart from "missed", and a test that failed only because the old code lacked a function is not counted as a catch. Tests that fail, can't run or never import the file are refused a score instead of getting 0%.
 
-The Italian time parser shows why coverage alone misleads: the existing tests run 56% of its lines but catch only 3 of 20 planted bugs. These four files are the first targets for a night run, and their rows are the numbers to beat.
+### Surviving the night
+- **Crashes:** every finished stage is saved to SQLite at once. After a `kill -9`, the same command carries on from the interrupted stage and pays for nothing twice. A test does exactly this.
+- **Money:** before each model call, the most it could cost is checked against `--budget`.
+- **Your files:** the crew works only in its own clone under `targets/`, never in your copy.
+- **Keys:** environment variables that look like secrets are hidden from the repo's code and masked in logs.
 
-To score a file yourself:
-```bash
-npm run eval -- --target ../chrono --file src/locales/it/parsers/ITTimeExpressionParser.ts --tests test/it/it_time_exp.test.ts
-```
-
-## How it stays safe overnight
-Each step of each work item is its own **durable run** in Omega (`DurableRunController` + `DurableRunWorker` + `FileDurableRunStore` in `runs/state/`), queued once with `submitIfAbsent`. After a `kill -9`, a restart skips finished steps and re-runs only the interrupted one. Before each step the crew puts the item's branch in the target repo back to a known commit (`git checkout -f -B`, then `git clean -fd -- src test`), so a half-written test file never survives a crash.
-
-How this relates to the organizers' cookbook recipes:
-- **[39 · crash-safe workflow](https://github.com/future-agi/omega/tree/main/examples/cookbook/39-crash-safe-workflow):** the same goal (resume after `SIGKILL` without redoing finished steps). Recipe 39 does it with `defineWorkflow` + `AgentWorkflowRunner` checkpoints. The crew uses durable runs instead, one per step, because its work items are a queue of independent files rather than one graph.
-- **[41 · nightly scheduled agent](https://github.com/future-agi/omega/tree/main/examples/cookbook/41-nightly-scheduled-agent):** the same queue-once idea (a night's step is queued once, even if the crew is started twice) and a worker that drains it. Recipe 41 starts from cron with the `omega durable-task due-run` CLI. The crew is started once per night by hand, from a restart loop, and uses the TypeScript API.
-
-Each model call's cost goes to `runs/state/spend.jsonl` as it returns. A stage makes one model call to start its tool; a stage whose work fails returns `failed` at once rather than letting the model call the tool again, and the crew retries it (three attempts with backoff). A model answer that no retry can change (a bad key, a model that is gone, spent quota) stops the night at once, with the reason in the timeline and the report. Each call may write up to 16,384 tokens (Omega's default for an undeclared route is 1,024, too few for a test file), and an answer cut off mid-stream is tried once more at once with twice the room. The Tester's calls to write and repair tests go through the same guard. `maxCallUsd` is the most one call may cost: the crew stops before any stage or model call that could take spend past `budgetUsd` (spent + `maxCallUsd` > budget), then writes only the report, from a local template with no model, and exits. Omega also enforces `maxCallUsd` on every call. (`src/tirion.ts` is the Tirion wrapper from the hackathon build; no stage uses it.)
-
-A night ends only on the hours cap, the budget, a stop signal, or when no work is left; `maxFiles` is just an upper bound. A failing `git fetch` is retried with backoff for about 30 minutes, never past the hours cap.
+> **Only run it on repos you trust.** Installing and testing a repo runs its code on your computer, and that code can read your files.
 
 ## Setup
-Needs Node.js 22.18+ and git. The target repo must be a full clone (not `--depth 1`), because the Bug Time Machine reads its history.
+Needs Python 3.11+ and git, on macOS or Linux.
 
 ```bash
-mkdir night-shift && cd night-shift
-git clone https://github.com/lakshyaa-cmd/night-shift-crew.git
-git clone https://github.com/lakshyaa-cmd/chrono.git      # the target repo, next to the crew
-(cd chrono && npm ci)
-cd night-shift-crew && npm ci
-cp .env.example .env && chmod 600 .env                     # the model's key, SONAR_TOKEN, SONAR_ORG (../.env also works)
+git clone https://github.com/lakshyaa-cmd/night-shift-crew.git && cd night-shift-crew
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+cp .env.example .env && chmod 600 .env      # add your GEMINI_API_KEY
 ```
 
-Settings are in [nightshift.yml](nightshift.yml): target repo, hours, max files, budget, the most one model call may cost (`maxCallUsd`), the model, and how many bugs the Saboteur plants per file. It ships with `model: google:gemini-3.5-flash-lite`, which needs `GEMINI_API_KEY`. A Claude model such as `model: claude:claude-sonnet-5-5` needs `ANTHROPIC_API_KEY` (from a Claude Console account with credits); on Claude the crew sets a thinking effort on each call (medium for the writer, low for the stages), so thinking can't use up the room meant for the answer, and turns off Omega's hosted web tools. `model: scripted` needs no keys and runs every stage as `not built`.
-
-## Run it
+## Use
 ```bash
-npm test                          # unit, end-to-end and kill -9 tests (no keys needed)
-npm run eval -- --file <src> --tests <test>   # score existing tests, no model
-npm run crew:dry                  # print the resume receipt only; changes nothing
-npm run crew                      # one night in the foreground
-npm run night                     # macOS: restart loop under caffeinate; output in runs/night.out
+.venv/bin/nightcrew run <repo>                       # a night: up to 6 hours, 40 files, $5
+.venv/bin/nightcrew run <repo> --max-files 2 --budget 0.30
+.venv/bin/nightcrew run <repo> --with numpy torch    # packages the tests need but the repo doesn't list
+.venv/bin/nightcrew run <repo> --status              # what an interrupted night has finished
+sh scripts/night.sh <repo>                           # the same as run, restarted after a crash
+
+# Score any existing tests, with no AI model
+.venv/bin/nightcrew eval --target <folder> --file pkg/loss.py --tests tests/test_loss.py
 ```
-For a fresh night, clear `runs/state/` first. Each item works on its own `night-shift/<date>-<item>` branch in the target repo; nothing is pushed there. Each event goes to `runs/<date>/timeline.log`, with secrets redacted. On a real run the crew commits `runs/<date>/` in its own repo and pushes it when it is on `main`, so the push times show when the log was written.
+`<repo>` is an `https://` address or a local folder. The next night goes on to files it hasn't tried yet.
 
-**Pull-the-plug test** (set `model: scripted` first, so no keys are needed): start `npm run night`, kill the crew mid-step with `pkill -9 -f "src/main.ts"`, run `npm run crew:dry` to see the resume receipt, then let the loop restart. It continues from the interrupted step and redoes nothing finished.
+**It works on** Python repos that install with pip and already have some passing pytest tests. **Not supported:** notebooks, GPU-only code and Windows.
 
-## Project history
-**Hackathon build (Dec 19-23, 2026).** Built for the WeMakeDevs Night Shift hackathon. [Tirion](https://www.tirioncode.com/docs/) (Sonar's coding agent) wrote the crew's source and tests from prompts, and Claude Code acted as tech lead: specs, prompts, reviews, CI and docs. Each of Tirion's commits carries a `Tirion-Session` trailer. By the close, the durable crew, resume receipt and budget guard worked, and every stage reported `not built`. The plans, prompts, session list and reviews from that week are in [docs/hackathon/](docs/hackathon/).
+## Development
+```bash
+.venv/bin/pytest -n 4 && .venv/bin/ruff check nightcrew tests && .venv/bin/mypy
+```
+The tests need no key and no network.
 
-**After the hackathon (from Dec 29, 2026).** Tirion's quota had run out, so Claude Code wrote the working stages, the writer agent on Gemini, the eval command and their tests (`src/work/`, `src/eval.ts`, `test/work.test.ts`, `test/crew-real.test.ts`). Those commits carry a `Co-Authored-By: Claude` trailer.
-
-## SonarQube Cloud projects
-- Crew: [lakshyaa-cmd_night-shift-crew](https://sonarcloud.io/project/overview?id=lakshyaa-cmd_night-shift-crew)
-- Target fork: [lakshyaa-cmd_chrono](https://sonarcloud.io/project/overview?id=lakshyaa-cmd_chrono)
+## History
+Night Shift Crew began as a TypeScript project for the WeMakeDevs Night Shift hackathon in December 2026; its notes are in [docs/hackathon](docs/hackathon). That version ran two nights on JavaScript date libraries, and their reports are in [runs/2026-12-29](runs/2026-12-29/morning-report.md) and [runs/2026-12-30](runs/2026-12-30/morning-report.md). It was rewritten in Python for ML code on December 31, 2026, with Claude Code.
 
 ## License
 MIT, see [LICENSE](LICENSE).
