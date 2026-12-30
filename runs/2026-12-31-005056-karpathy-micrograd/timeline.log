@@ -1,0 +1,10 @@
+2026-12-31T00:50:56+05:30 | crew | start | - | commit 7bc720e
+2026-12-31T00:50:56+05:30 | scout | done | micrograd/nn.py | 0.0% covered, 42 lines untested
+2026-12-31T00:51:11+05:30 | test | done | micrograd/nn.py | kept 6 tests, 100.0% of lines covered, 1 repairs
+2026-12-31T00:51:13+05:30 | sabotage | done | micrograd/nn.py | caught 15 of 18 planted bugs, 0 of 0 ML bugs
+2026-12-31T00:51:13+05:30 | time machine | done | micrograd/nn.py | 0 caught, 0 missed, 0 could not run
+2026-12-31T00:51:14+05:30 | scout | done | micrograd/engine.py | 96.92% covered, 2 lines untested
+2026-12-31T00:51:19+05:30 | test | done | micrograd/engine.py | kept 9 tests, 100.0% of lines covered, 0 repairs
+2026-12-31T00:51:22+05:30 | sabotage | done | micrograd/engine.py | caught 17 of 20 planted bugs, 0 of 2 ML bugs
+2026-12-31T00:51:23+05:30 | time machine | done | micrograd/engine.py | 1 caught, 0 missed, 0 could not run
+2026-12-31T00:51:23+05:30 | crew | end | - | stopped: reached 2 files

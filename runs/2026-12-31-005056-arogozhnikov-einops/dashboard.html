@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Shift · 2026-12-31-005056-arogozhnikov-einops</title>
+<style>
+:root { color-scheme: light dark; --bg:#f7f7f4; --fg:#1b1b19; --muted:#5f5e58; --panel:#ffffff; --line:#e2e0d9; --track:#ebe9e3; --accent:#2c5a86; --warn:#9a3f18; --warn-bg:#fbf1ec; --good:#256b43; --good-bg:#eef6f0; }
+@media (prefers-color-scheme: dark) { :root { --bg:#131312; --fg:#ecebe6; --muted:#a3a29b; --panel:#1c1c1a; --line:#2f2e2b; --track:#2a2927; --accent:#86b6e4; --warn:#eb9a74; --warn-bg:#2a1d17; --good:#82cc9f; --good-bg:#17241c; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; }
+main { max-width:1080px; margin:0 auto; padding:40px 20px 72px; }
+.eyebrow { color:var(--muted); font-size:13px; letter-spacing:.02em; margin:0 0 6px; }
+h1 { font-size:clamp(24px, 4vw, 34px); line-height:1.15; letter-spacing:-.015em; margin:0; max-width:24ch; text-wrap:balance; }
+h2 { font-size:15px; font-weight:600; margin:36px 0 10px; }
+.muted { color:var(--muted); }
+code { font:12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap:anywhere; }
+.voice { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:22px 0 0; }
+.voice audio { height:40px; max-width:100%; }
+button { font:inherit; font-weight:500; display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 16px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--fg); cursor:pointer; transition:background .15s ease; }
+button:hover { background:var(--track); }
+button:disabled { cursor:not-allowed; opacity:.6; }
+button svg { width:18px; height:18px; flex:none; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:6px; }
+.tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-top:28px; }
+.tile, .panel { background:var(--panel); border:1px solid var(--line); border-radius:14px; }
+.tile { padding:16px 18px; }
+.tile .label { color:var(--muted); font-size:13px; }
+.tile .value { font-size:28px; font-weight:600; letter-spacing:-.01em; margin-top:2px; }
+.tile .note { color:var(--muted); font-size:12.5px; }
+.panel { padding:16px 18px; }
+.status { display:flex; gap:12px; align-items:flex-start; }
+.status svg { width:20px; height:20px; flex:none; margin-top:2px; }
+.attention { background:var(--warn-bg); border-color:transparent; } .attention svg { color:var(--warn); }
+.ok { background:var(--good-bg); border-color:transparent; } .ok svg { color:var(--good); }
+ul.list { margin:0; padding:0; list-style:none; } ul.list li + li { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+.scroll { overflow-x:auto; padding:4px 0; }
+table { width:100%; border-collapse:collapse; }
+caption { caption-side:bottom; text-align:left; padding:10px 14px 0; color:var(--muted); font-size:12.5px; }
+th, td { text-align:left; padding:10px 14px; border-bottom:1px solid var(--line); vertical-align:top; }
+tbody tr:last-child td { border-bottom:0; }
+th { color:var(--muted); font-weight:500; font-size:13px; white-space:nowrap; }
+td.num, th.num { text-align:right; white-space:nowrap; }
+td.wide { min-width:200px; }
+.track { position:relative; display:block; height:8px; border-radius:4px; background:var(--track); margin:6px 0 4px; }
+.track .fill { position:absolute; inset:0 auto 0 0; border-radius:4px; background:var(--accent); }
+.track .tick { position:absolute; top:-3px; width:2px; height:14px; margin-left:-1px; background:var(--fg); }
+.cov { font-size:12.5px; color:var(--muted); }
+.nowrap { white-space:nowrap; }
+details summary { cursor:pointer; color:var(--accent); font-weight:500; min-height:28px; }
+.timeline td { font-size:13px; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body>
+<main>
+<p class="eyebrow">Night Shift · morning report · 2026-12-31-005056-arogozhnikov-einops</p>
+<h1>2 problems, no suspected bugs</h1>
+<div class="voice">
+<audio controls preload="none" src="voice-summary.m4a" aria-label="Spoken summary"></audio>
+<button id="speak" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg><span>Read it to me</span></button>
+<span class="muted" id="speak-note" role="status"></span>
+</div>
+<div class="tiles">
+<div class="tile"><div class="label">Files with new tests</div><div class="value">1 of 2</div><div class="note"></div></div>
+<div class="tile"><div class="label">Tests kept</div><div class="value">5</div><div class="note">each passed 3 runs in a row</div></div>
+<div class="tile"><div class="label">Planted bugs caught</div><div class="value">15%</div><div class="note">3 of 20</div></div>
+<div class="tile"><div class="label">ML bugs caught</div><div class="value">0 of 6</div><div class="note"></div></div>
+<div class="tile"><div class="label">Real past bugs caught</div><div class="value">0 of 3</div><div class="note">2 could not run</div></div>
+<div class="tile"><div class="label">Model spend</div><div class="value">$0.03</div><div class="note"></div></div>
+</div>
+<h2>Needs your attention</h2>
+<div class="panel status ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><div>No suspected bugs.</div></div>
+<h2>What went wrong</h2>
+<div class="panel status attention"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg><ul class="list"><li>The night stopped: reached 2 files</li><li><code>einops/layers/flax.py</code><br><span class="muted">test: tests still fail after 2 repairs: 1 skipped in 0.02s</span></li></ul></div>
+<h2>Per file</h2>
+<div class="panel scroll"><table>
+<caption>The bar is line coverage from the new tests alone; the tick marks the file's coverage before the night.</caption>
+<thead><tr><th>File</th><th>Line coverage</th><th class="num">Tests</th><th class="num">Planted bugs caught</th><th class="num">ML bugs caught</th><th class="num">Past bugs caught</th><th class="num">Cost</th></tr></thead>
+<tbody><tr><td><code>einops/_backends.py</code></td><td class="wide"><span class="track" aria-hidden="true"><span class="fill" style="width:54%"></span><span class="tick" style="left:58%"></span></span><span class="cov">54.18% from new tests, 58.45% before</span></td><td class="num">5</td><td class="num">3/20</td><td class="num">0/6</td><td class="num">0/3 (2 could not run)</td><td class="num">$0.01</td></tr><tr><td><code>einops/layers/flax.py</code></td><td class="wide"><span class="track" aria-hidden="true"><span class="tick" style="left:0%"></span></span><span class="cov">0.0% before</span></td><td class="num">–</td><td class="num">–</td><td class="num">–</td><td class="num">–</td><td class="num">$0.02</td></tr></tbody>
+</table></div>
+<h2>Timeline</h2>
+<div class="panel"><details><summary>10 events</summary>
+<div class="scroll"><table class="timeline"><thead><tr><th>Time</th><th>Agent</th><th>Step</th><th>File</th><th>Note</th></tr></thead><tbody><tr><td>00:50:56</td><td>crew</td><td>start</td><td></td><td>commit 1f2268c</td></tr><tr><td>00:50:56</td><td>scout</td><td>done</td><td>einops/_backends.py</td><td>58.45% covered, 204 lines untested</td></tr><tr><td>00:51:01</td><td>test</td><td>done</td><td>einops/_backends.py</td><td>kept 5 tests, 54.18% of lines covered, 0 repairs</td></tr><tr><td>00:51:05</td><td>sabotage</td><td>done</td><td>einops/_backends.py</td><td>caught 3 of 20 planted bugs, 0 of 6 ML bugs</td></tr><tr><td>00:51:09</td><td>time machine</td><td>done</td><td>einops/_backends.py</td><td>0 caught, 3 missed, 2 could not run</td></tr><tr><td>00:51:09</td><td>scout</td><td>done</td><td>einops/layers/flax.py</td><td>0.0% covered, 52 lines untested</td></tr><tr><td>00:51:25</td><td>test</td><td>failed</td><td>einops/layers/flax.py</td><td>attempt 1/3: tests still fail after 2 repairs: no tests ran in 0.01s</td></tr><tr><td>00:51:35</td><td>test</td><td>failed</td><td>einops/layers/flax.py</td><td>attempt 2/3: tests still fail after 2 repairs: no tests ran in 0.01s</td></tr><tr><td>00:52:12</td><td>test</td><td>failed</td><td>einops/layers/flax.py</td><td>attempt 3/3: tests still fail after 2 repairs: 1 skipped in 0.02s</td></tr><tr><td>00:52:12</td><td>crew</td><td>end</td><td></td><td>stopped: reached 2 files</td></tr></tbody></table></div>
+</details></div>
+</main>
+<script type="application/json" id="spoken">"Good morning. Last night the crew worked on 2 files and kept new tests for 1 of them. It found no suspected bugs. It kept 5 tests, and each one passed three runs in a row. The tests caught 3 of 20 planted bugs. For bugs typical of machine learning code, that was 0 of 6. They would have caught 0 of 3 real past bugs. 2 past bugs could not be replayed. 1 file stopped early. The report says why. The night cost 0.03 dollars in model spend."</script>
+<script>
+const spoken = JSON.parse(document.getElementById("spoken").textContent);
+const button = document.getElementById("speak");
+const label = button.querySelector("span");
+const note = document.getElementById("speak-note");
+if (!("speechSynthesis" in window)) { button.disabled = true; note.textContent = "This browser can't read aloud."; }
+button.addEventListener("click", () => {
+  if (speechSynthesis.speaking) { speechSynthesis.cancel(); label.textContent = "Read it to me"; return; }
+  const utterance = new SpeechSynthesisUtterance(spoken);
+  utterance.onend = () => { label.textContent = "Read it to me"; };
+  label.textContent = "Stop reading";
+  speechSynthesis.speak(utterance);
+});
+</script>
+</body>
+</html>

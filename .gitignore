@@ -12,6 +12,11 @@ __pycache__/
 coverage/
 build/
 dist/
+node_modules/
+.next/
+web/out/
+next-env.d.ts
+*.tsbuildinfo
 
 # The crew's clones and saved state, and the voice recordings
 targets/

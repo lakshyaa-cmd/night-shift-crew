@@ -1,0 +1,10 @@
+2026-12-31T00:50:56+05:30 | crew | start | - | commit 1f2268c
+2026-12-31T00:50:56+05:30 | scout | done | einops/_backends.py | 58.45% covered, 204 lines untested
+2026-12-31T00:51:01+05:30 | test | done | einops/_backends.py | kept 5 tests, 54.18% of lines covered, 0 repairs
+2026-12-31T00:51:05+05:30 | sabotage | done | einops/_backends.py | caught 3 of 20 planted bugs, 0 of 6 ML bugs
+2026-12-31T00:51:09+05:30 | time machine | done | einops/_backends.py | 0 caught, 3 missed, 2 could not run
+2026-12-31T00:51:09+05:30 | scout | done | einops/layers/flax.py | 0.0% covered, 52 lines untested
+2026-12-31T00:51:25+05:30 | test | failed | einops/layers/flax.py | attempt 1/3: tests still fail after 2 repairs: no tests ran in 0.01s
+2026-12-31T00:51:35+05:30 | test | failed | einops/layers/flax.py | attempt 2/3: tests still fail after 2 repairs: no tests ran in 0.01s
+2026-12-31T00:52:12+05:30 | test | failed | einops/layers/flax.py | attempt 3/3: tests still fail after 2 repairs: 1 skipped in 0.02s
+2026-12-31T00:52:12+05:30 | crew | end | - | stopped: reached 2 files

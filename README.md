@@ -8,6 +8,15 @@ ML code often fails silently: a wrong `axis`, a missing `model.eval()` or a scal
 nightcrew run https://github.com/karpathy/micrograd --with torch
 ```
 
+## Website
+The [website](web) has a bug lab where you pick the test that catches a silent ML bug, a dashboard of every night, and a replayable report for each one, all built from `runs/`.
+
+```bash
+cd web && npm install && npm run dev      # http://localhost:3000
+```
+
+It's made with Next.js, Motion and a small WebGL shader. New nights appear at the next build.
+
 ## First results
 Short real runs on December 31, 2026, two files per repo, with Gemini 3.5 Flash-Lite:
 
