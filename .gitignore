@@ -1,9 +1,20 @@
+.DS_Store
 .env
 .env.*
-node_modules/
-coverage/
-runs/*/state/
-runs/state/
-runs/night.out
-runs/skip-memory.json
 !.env.example
+.venv/
+__pycache__/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage/
+build/
+dist/
+
+# The crew's clones and saved state, and the voice recordings
+targets/
+runs/state*/
+runs/night.out
+runs/*/voice-summary.*

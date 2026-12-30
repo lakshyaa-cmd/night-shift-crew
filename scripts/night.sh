@@ -1,30 +1,13 @@
 #!/bin/sh
-
-trap 'trap "" INT TERM; kill 0; exit 130' INT TERM
+# A night that survives crashes: starts `nightcrew run` again until it finishes. Takes the same arguments.
 trap '' HUP
-export OMEGA_HOME=${OMEGA_HOME:-"$HOME/.omega"}
 restarts=0
-while :; do
-  started=$(date +%s)
-  node --import tsx src/main.ts &
-  crew_pid=$!
-  wait "$crew_pid"
+until .venv/bin/nightcrew run "$@"; do
   code=$?
-  if [ "$code" -eq 0 ]; then
-    exit 0
-  fi
-  if [ "$code" -eq 2 ] || [ "$code" -eq 3 ] || [ "$code" -eq 130 ] || [ "$code" -eq 143 ]; then
-    exit "$code"
-  fi
-  npx tsx src/log/supervisor.ts "$code" &
-  wait "$!"
-  ended=$(date +%s)
-  if [ $((ended - started)) -gt 600 ]; then restarts=0; fi
+  # 2: setup or model problem, 3: already running, 130 and 143: you stopped it.
+  case $code in 2 | 3 | 130 | 143) exit "$code" ;; esac
   restarts=$((restarts + 1))
-  if [ "$restarts" -ge 20 ]; then
-    node --import tsx src/main.ts --handover-only
-    exit 1
-  fi
-  sleep 60 &
-  wait "$!"
+  [ "$restarts" -ge 20 ] && exit 1
+  echo "crew exited $code; starting it again in a minute"
+  sleep 60
 done

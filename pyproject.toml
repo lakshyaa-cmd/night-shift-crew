@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "night-shift-crew"
+version = "0.2.0"
+description = "AI agents that write tests for Python and ML code overnight, then plant bugs to check the tests are any good"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = ["certifi"]
+
+[project.optional-dependencies]
+dev = ["coverage>=7.6", "pytest>=8", "pytest-xdist>=3.6", "ruff>=0.9", "mypy>=1.14"]
+
+[project.scripts]
+nightcrew = "nightcrew.cli:main"
+
+[tool.setuptools]
+packages = ["nightcrew"]
+
+[tool.setuptools.package-data]
+nightcrew = ["dashboard.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 125
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.mypy]
+strict = true
+packages = ["nightcrew"]
