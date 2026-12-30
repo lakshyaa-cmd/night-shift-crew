@@ -1,11 +1,13 @@
-targetRepoPath: ../chrono
-targetRepoSlug: lakshyaa-cmd/chrono
+targetRepoPath: ../rrule
+targetRepoSlug: lakshyaa-cmd/rrule
 baseBranch: master
-hours: 9
+hours: 6
 maxFiles: 40
 budgetUsd: 5
 maxCallUsd: 0.5
 model: google:gemini-3.5-flash-lite
+# rrule has no SonarQube Cloud project, so the Scout reads coverage from one local Jest run.
+coverageSource: jest
 ruleAllowlist:
   - typescript:S7773
 sabotageMutants: 20
