@@ -36,21 +36,21 @@
 - Files with new tests: 34 of 48
 - Tests kept (each passed 3 runs in a row): 191
 - Planted bugs caught (mutation score): 248/536 (46%)
-- Real past bugs the tests would have caught: 3/24
+- Real past bugs the tests would have caught: 3/6 (15 could not run)
 - Flaky tests removed: 0
 - Model spend: $1.65 ($0.05 per tested file)
 
 ## Per file
 | File | Coverage before | New tests alone | Tests | Mutants caught | Past bugs | Cost |
 |---|---|---|---|---|---|---|
-| `src/locales/zh/hant/parsers/ZHHantTimeExpressionParser.ts` | 65.6% | 44.48% | 5 | 1/12 | 1/3 | $0.02 |
+| `src/locales/zh/hant/parsers/ZHHantTimeExpressionParser.ts` | 65.6% | 44.48% | 5 | 1/12 | 1/2 (1 could not run) | $0.02 |
 | `src/locales/zh/hans/parsers/ZHHansTimeExpressionParser.ts` | 84.6% | – | – | – | – | $0.15 |
 | `src/locales/it/parsers/ITRelativeDateFormatParser.ts` | 53.4% | – | – | – | – | $0.02 |
 | `src/locales/ar/parsers/ARRelativeDateFormatParser.ts` | 56.8% | 100% | 2 | 0/7 | – | $0.01 |
 | `src/locales/ar/parsers/ARTimeExpressionParser.ts` | 75.9% | – | – | – | – | $0.03 |
 | `src/locales/it/parsers/ITTimeExpressionParser.ts` | 43.5% | 96.87% | 1 | 9/20 | 0/1 | $0.01 |
-| `src/locales/it/constants.ts` | 73.9% | 86.56% | 14 | 8/19 | 0/1 | $0.02 |
-| `src/locales/it/parsers/ITCasualDateParser.ts` | 64.4% | 75% | 2 | 0/10 | 0/1 | $0.01 |
+| `src/locales/it/constants.ts` | 73.9% | 86.56% | 14 | 8/19 | – | $0.02 |
+| `src/locales/it/parsers/ITCasualDateParser.ts` | 64.4% | 75% | 2 | 0/10 | 0/0 (1 could not run) | $0.01 |
 | `src/locales/id/parsers/IDRelativeDateFormatParser.ts` | 72.3% | 100% | 2 | 13/15 | – | $0.06 |
 | `src/common/parsers/AbstractTimeExpressionParser.ts` | 92.8% | – | – | – | – | $0.08 |
 | `src/locales/it/refiners/ITExtractYearSuffixRefiner.ts` | 56% | 57.14% | 2 | 1/12 | – | $0.01 |
@@ -65,26 +65,26 @@
 | `src/locales/ru/parsers/RUTimeExpressionParser.ts` | 72.1% | 100% | 4 | 10/20 | – | $0.01 |
 | `src/locales/uk/parsers/UKTimeExpressionParser.ts` | 73.3% | 100% | 2 | 11/20 | – | $0.05 |
 | `src/locales/ru/parsers/RUCasualTimeParser.ts` | 80% | – | – | – | – | $0.08 |
-| `src/locales/uk/parsers/UKCasualTimeParser.ts` | 81.6% | 100% | 2 | 13/16 | 0/1 | $0.01 |
+| `src/locales/uk/parsers/UKCasualTimeParser.ts` | 81.6% | 100% | 2 | 13/16 | 0/0 (1 could not run) | $0.01 |
 | `src/locales/zh/hant/parsers/ZHHantRelationWeekdayParser.ts` | 82.8% | 86.04% | 6 | 10/18 | – | $0.02 |
 | `src/locales/zh/hans/parsers/ZHHansRelationWeekdayParser.ts` | 83.6% | 86.04% | 5 | 6/19 | – | $0.02 |
-| `src/locales/uk/constants.ts` | 85.5% | 100% | 11 | 4/20 | 0/1 | $0.02 |
+| `src/locales/uk/constants.ts` | 85.5% | 100% | 11 | 4/20 | 0/0 (1 could not run) | $0.02 |
 | `src/locales/zh/hans/parsers/ZHHansCasualDateParser.ts` | 94.7% | 92.22% | 5 | 8/13 | – | $0.02 |
 | `src/locales/it/refiners/ITUnlikelyFormatFilter.ts` | 61.1% | – | – | – | – | $0.02 |
 | `src/locales/it/refiners/ITMergeRelativeAfterDateRefiner.ts` | 68.4% | 100% | 4 | 6/6 | – | $0.01 |
 | `src/locales/fi/constants.ts` | 84.4% | 97.56% | 11 | 5/20 | – | $0.10 |
-| `src/locales/es/constants.ts` | 86.5% | 98.21% | 14 | 6/20 | 0/1 | $0.10 |
-| `src/locales/ru/constants.ts` | 88.4% | 100% | 16 | 4/20 | 0/1 | $0.06 |
-| `src/common/refiners/ForwardDateRefiner.ts` | 91.3% | 16.27% | 1 | 1/20 | 0/5 | $0.03 |
+| `src/locales/es/constants.ts` | 86.5% | 98.21% | 14 | 6/20 | 0/0 (1 could not run) | $0.10 |
+| `src/locales/ru/constants.ts` | 88.4% | 100% | 16 | 4/20 | 0/0 (1 could not run) | $0.06 |
+| `src/common/refiners/ForwardDateRefiner.ts` | 91.3% | 16.27% | 1 | 1/20 | 0/0 (5 could not run) | $0.03 |
 | `src/locales/zh/hans/parsers/ZHHansWeekdayParser.ts` | 78.1% | 85.18% | 3 | 3/20 | – | $0.01 |
 | `src/locales/zh/hant/parsers/ZHHantWeekdayParser.ts` | 78.1% | 85.18% | 3 | 3/20 | – | $0.01 |
 | `src/locales/es/parsers/ESWeekdayParser.ts` | 78.4% | – | – | – | – | $0.06 |
-| `src/locales/pt/parsers/PTWeekdayParser.ts` | 78.4% | 84.61% | 1 | 4/9 | 0/1 | $0.01 |
+| `src/locales/pt/parsers/PTWeekdayParser.ts` | 78.4% | 84.61% | 1 | 4/9 | – | $0.01 |
 | `src/common/refiners/UnlikelyFormatFilter.ts` | 87.1% | 87.5% | 5 | 11/12 | – | $0.02 |
-| `src/locales/fr/constants.ts` | 88.1% | 96.07% | 8 | 9/20 | 0/2 | $0.01 |
-| `src/locales/de/constants.ts` | 88.2% | 100% | 14 | 19/19 | 0/2 | $0.01 |
-| `src/locales/pt/constants.ts` | 70% | 93.33% | 8 | 20/20 | 0/1 | $0.01 |
-| `src/locales/it/parsers/ITWeekdayParser.ts` | 81.5% | 96.66% | 3 | 7/10 | 0/1 | $0.01 |
+| `src/locales/fr/constants.ts` | 88.1% | 96.07% | 8 | 9/20 | 0/1 (1 could not run) | $0.01 |
+| `src/locales/de/constants.ts` | 88.2% | 100% | 14 | 19/19 | 0/0 (2 could not run) | $0.01 |
+| `src/locales/pt/constants.ts` | 70% | 93.33% | 8 | 20/20 | – | $0.01 |
+| `src/locales/it/parsers/ITWeekdayParser.ts` | 81.5% | 96.66% | 3 | 7/10 | 0/0 (1 could not run) | $0.01 |
 | `src/locales/ar/parsers/ARMonthNameParser.ts` | 82.1% | 100% | 5 | 6/9 | – | $0.02 |
 | `src/locales/ko/parsers/KOTimeExpressionParser.ts` | 86.8% | 96.29% | 3 | 11/19 | – | $0.01 |
 | `src/locales/sv/parsers/SVCasualDateParser.ts` | 87% | – | – | – | – | $0.07 |

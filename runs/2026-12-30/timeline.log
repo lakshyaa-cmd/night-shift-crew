@@ -146,3 +146,4 @@
 2026-12-30T15:52:57+05:30 | report | report | src/rrule.ts | - | - | - | - | handoff item-14: report complete; cost $0.00, total $0.66
 2026-12-30T15:52:58+05:30 | crew | git | - | - | 1626fd8 | - | - | prepared night-shift/20261230-1442-15 at 1626fd8
 2026-12-30T15:52:59+05:30 | crew | files | - | - | - | - | - | no more files
+2026-12-30T15:53:12+05:30 | crew | run-log | - | - | - | - | - | run log committed on feat/dashboard, not pushed
