@@ -2,7 +2,6 @@ import Link from "next/link";
 import { BugChip, CrewChip, DotNumber, TestChip } from "@/components/Art";
 import { Lab } from "@/components/Lab";
 import { Pipeline } from "@/components/Pipeline";
-import { MotionToggle } from "@/components/MotionToggle";
 import { REPO, Shell } from "@/components/Shell";
 import { TickField } from "@/components/TickField";
 import { day, plural, shortRepo } from "@/lib/format";
@@ -21,7 +20,6 @@ export default function Home() {
           <p>It works on your Python code overnight, plants bugs to see if its own tests notice, and leaves you a report by morning.</p>
           <div className="actions"><Link className="button light" href="/lab">Try the bug lab</Link><Link className="button dark" href="/nights">See real nights</Link></div>
         </div>
-        <MotionToggle />
       </section>
 
       <section className="night seam">

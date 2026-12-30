@@ -1,6 +1,5 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { MotionToggle } from "./MotionToggle";
 import { TickField } from "./TickField";
 
 export const REPO = "https://github.com/lakshyaa-cmd/night-shift-crew";
@@ -50,7 +49,6 @@ export function PageHead({ title, children }: { title: ReactNode; children: Reac
     <header className="page-head">
       <TickField reach={0.66} />
       <div className="wrap"><h1 className="glow">{title}</h1>{children}</div>
-      <MotionToggle />
     </header>
   );
 }

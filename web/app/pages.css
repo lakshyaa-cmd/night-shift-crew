@@ -206,6 +206,3 @@
 .files th a { display: inline-block; padding-block: 0.3rem; margin-top: -0.3rem; }
 .pill { white-space: nowrap; }
 .correction { margin-top: 1.25rem; max-width: 75ch; } .correction strong { font-weight: 500; }
-.motion-toggle { position: absolute; z-index: 2; right: 0.75rem; bottom: 0.75rem; width: 44px; height: 44px; display: grid; place-items: center; background: #0a1f45b3; color: #fff; transition: background-color 0.18s; } .motion-toggle:hover { background: #0a1f45; }
-[data-motion="off"] :is(.moon, .wire.live) { animation-play-state: paused; } [data-motion="off"] .seam::after { animation-play-state: paused; }
-@media (prefers-reduced-motion: reduce) { .motion-toggle { display: none; } }

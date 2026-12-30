@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { motionIsOff, onMotionChange } from "./MotionToggle";
 
 const VERTEX = "attribute vec2 at; void main() { gl_Position = vec4(at, 0.0, 1.0); }";
 /** A sky that brightens towards the bottom, under a drifting field of passing tests. A few are bugs. */
@@ -82,10 +81,9 @@ function start(canvas: HTMLCanvasElement, reach: number): () => void {
   const target = { x: -1, y: -1 };
   const eased = { x: -1, y: -1 };
   let [frame, visible, clock, last] = [0, true, 4, 0];
-  const isStill = () => still.matches || motionIsOff();
 
   function draw(now: number) {
-    // A long gap means it was paused or offscreen, so it carries on from where it stopped.
+    // A long gap means it was offscreen, so it carries on from where it stopped.
     clock += Math.min(now - last, 50) / 1000;
     last = now;
     eased.x += (target.x - eased.x) * 0.14;
@@ -93,7 +91,7 @@ function start(canvas: HTMLCanvasElement, reach: number): () => void {
     gl!.uniform1f(time, clock);
     gl!.uniform2f(pointer, eased.x, eased.y);
     gl!.drawArrays(gl!.TRIANGLES, 0, 3);
-    if (visible && !document.hidden && !isStill()) frame = requestAnimationFrame(draw);
+    if (visible && !document.hidden && !still.matches) frame = requestAnimationFrame(draw);
   }
   function run() {
     cancelAnimationFrame(frame);
@@ -115,10 +113,9 @@ function start(canvas: HTMLCanvasElement, reach: number): () => void {
   });
   sight.observe(canvas);
   document.addEventListener("visibilitychange", run, { signal: events.signal });
-  onMotionChange(run, events.signal);
   still.addEventListener("change", run, { signal: events.signal });
   addEventListener("pointermove", (event) => {
-    if (isStill() || !visible) return;
+    if (still.matches || !visible) return;
     const box = canvas.getBoundingClientRect();
     const first = target.x < 0;
     target.x = (event.clientX - box.left) / box.width;
