@@ -1,0 +1,52 @@
+2026-12-30T14:42:04+05:30 | crew | resume | - | - | - | - | - | resume receipt: fresh start, nothing to resume
+2026-12-30T14:42:05+05:30 | crew | git | - | - | - | - | - | ignoring untracked files outside src/ and test/: package-lock.json
+2026-12-30T14:42:05+05:30 | crew | git | - | - | 1626fd8 | - | - | prepared night-shift/20261230-1442-1 at 1626fd8
+2026-12-30T14:42:19+05:30 | scout | scout | src/nlp/parsetext.ts | - | - | - | - | handoff item-1: scout complete; cost $0.00, total $0.00
+2026-12-30T14:42:34+05:30 | test | test | src/nlp/parsetext.ts | - | fd311967408ff5ee38488920a97fef3eb7f228e0 | - | - | handoff item-1: test complete; cost $0.01, total $0.01
+2026-12-30T14:42:53+05:30 | sabotage | sabotage | src/nlp/parsetext.ts | - | - | - | - | handoff item-1: sabotage complete; cost $0.00, total $0.01
+2026-12-30T14:42:53+05:30 | fix | fix | src/nlp/parsetext.ts | - | - | - | - | fix: not built
+2026-12-30T14:42:53+05:30 | gate | gate | src/nlp/parsetext.ts | - | - | - | - | gate: not built
+2026-12-30T14:42:58+05:30 | timeMachine | timeMachine | src/nlp/parsetext.ts | - | - | - | - | handoff item-1: timeMachine complete; cost $0.00, total $0.01
+2026-12-30T14:43:00+05:30 | report | report | src/nlp/parsetext.ts | - | - | - | - | handoff item-1: report complete; cost $0.00, total $0.01
+2026-12-30T14:43:01+05:30 | crew | git | - | - | 1626fd8 | - | - | prepared night-shift/20261230-1442-2 at 1626fd8
+2026-12-30T14:43:09+05:30 | scout | scout | src/rrulestr.ts | - | - | - | - | handoff item-2: scout complete; cost $0.00, total $0.01
+2026-12-30T14:43:36+05:30 | test | test | src/rrulestr.ts | - | - | - | - | attempt 1/3 of test failed: tests for src/rrulestr.ts still fail after 2 repairs: 1 failing, 0 flaky; attempt 2/3 in 60s
+2026-12-30T14:43:36+05:30 | test | test | src/rrulestr.ts | - | - | - | - | waiting 60s more before attempt 2/3
+2026-12-30T14:44:36+05:30 | crew | git | - | - | 1626fd8 | - | - | prepared night-shift/20261230-1442-2 at 1626fd8
+2026-12-30T14:45:05+05:30 | test | test | src/rrulestr.ts | - | - | - | - | attempt 2/3 of test failed: tests for src/rrulestr.ts still fail after 2 repairs: 1 failing, 0 flaky; attempt 3/3 in 300s
+2026-12-30T14:45:05+05:30 | test | test | src/rrulestr.ts | - | - | - | - | waiting 300s more before attempt 3/3
+2026-12-30T14:50:05+05:30 | crew | git | - | - | 1626fd8 | - | - | prepared night-shift/20261230-1442-2 at 1626fd8
+2026-12-30T14:50:34+05:30 | test | test | src/rrulestr.ts | - | - | - | - | gave up item-2 at test after 3/3 attempts: tests for src/rrulestr.ts still fail after 2 repairs: 1 failing, 0 flaky
+2026-12-30T14:50:37+05:30 | report | report | src/rrulestr.ts | - | - | - | - | handoff item-2: report complete; cost $0.00, total $0.04
+2026-12-30T14:50:38+05:30 | crew | git | - | - | 1626fd8 | - | - | prepared night-shift/20261230-1442-3 at 1626fd8
+2026-12-30T14:50:40+05:30 | scout | scout | src/parseoptions.ts | - | - | - | - | handoff item-3: scout complete; cost $0.00, total $0.05
+2026-12-30T14:51:13+05:30 | test | test | src/parseoptions.ts | - | - | - | - | attempt 1/3 of test failed: tests for src/parseoptions.ts still fail after 2 repairs: 1 failing, 0 flaky; attempt 2/3 in 60s
+2026-12-30T14:51:13+05:30 | test | test | src/parseoptions.ts | - | - | - | - | waiting 60s more before attempt 2/3
+2026-12-30T14:52:13+05:30 | crew | git | - | - | 1626fd8 | - | - | prepared night-shift/20261230-1442-3 at 1626fd8
+2026-12-30T14:53:26+05:30 | test | test | src/parseoptions.ts | - | 469d232af988a606ca352ca37d7d682982f2626e | - | - | handoff item-3: test complete (attempt 2/3); cost $0.04, total $0.09
+2026-12-30T14:53:49+05:30 | sabotage | sabotage | src/parseoptions.ts | - | - | - | - | handoff item-3: sabotage complete; cost $0.00, total $0.09
+2026-12-30T14:53:49+05:30 | fix | fix | src/parseoptions.ts | - | - | - | - | fix: not built
+2026-12-30T14:53:49+05:30 | gate | gate | src/parseoptions.ts | - | - | - | - | gate: not built
+2026-12-30T14:53:56+05:30 | timeMachine | timeMachine | src/parseoptions.ts | - | - | - | - | handoff item-3: timeMachine complete; cost $0.00, total $0.09
+2026-12-30T14:53:59+05:30 | report | report | src/parseoptions.ts | - | - | - | - | handoff item-3: report complete; cost $0.00, total $0.09
+2026-12-30T14:54:00+05:30 | crew | git | - | - | 1626fd8 | - | - | prepared night-shift/20261230-1442-4 at 1626fd8
+2026-12-30T14:54:00+05:30 | scout | scout | src/datetime.ts | - | - | - | - | handoff item-4: scout complete; cost $0.00, total $0.09
+2026-12-30T14:54:41+05:30 | test | test | src/datetime.ts | - | - | - | - | attempt 1/3 of test failed: tests for src/datetime.ts still fail after 2 repairs: 2 failing, 0 flaky; attempt 2/3 in 60s
+2026-12-30T14:54:41+05:30 | test | test | src/datetime.ts | - | - | - | - | waiting 60s more before attempt 2/3
+2026-12-30T14:55:41+05:30 | crew | git | - | - | 1626fd8 | - | - | prepared night-shift/20261230-1442-4 at 1626fd8
+2026-12-30T14:55:48+05:30 | test | test | src/datetime.ts | - | - | - | - | attempt 2/3 of test failed: Model provider google:gemini-3.5-flash-lite stream ended before a finish_reason or [DONE] (chat.completions): the answer is incomplete.; attempt 3/3 in 300s
+2026-12-30T14:55:48+05:30 | test | test | src/datetime.ts | - | - | - | - | waiting 300s more before attempt 3/3
+2026-12-30T15:00:48+05:30 | crew | git | - | - | 1626fd8 | - | - | prepared night-shift/20261230-1442-4 at 1626fd8
+2026-12-30T15:01:09+05:30 | test | test | src/datetime.ts | - | - | - | - | gave up item-4 at test after 3/3 attempts: Model provider google:gemini-3.5-flash-lite stream ended before a finish_reason or [DONE] (chat.completions): the answer is incomplete.
+2026-12-30T15:01:12+05:30 | report | report | src/datetime.ts | - | - | - | - | handoff item-4: report complete; cost $0.00, total $0.21
+2026-12-30T15:01:13+05:30 | crew | git | - | - | 1626fd8 | - | - | prepared night-shift/20261230-1442-5 at 1626fd8
+2026-12-30T15:01:14+05:30 | scout | scout | src/nlp/totext.ts | - | - | - | - | handoff item-5: scout complete; cost $0.00, total $0.21
+2026-12-30T15:01:22+05:30 | test | test | src/nlp/totext.ts | - | - | - | - | attempt 1/3 of test failed: Model provider google:gemini-3.5-flash-lite stream ended before a finish_reason or [DONE] (chat.completions): the answer is incomplete.; attempt 2/3 in 60s
+2026-12-30T15:01:22+05:30 | test | test | src/nlp/totext.ts | - | - | - | - | waiting 60s more before attempt 2/3
+2026-12-30T15:02:22+05:30 | crew | git | - | - | 1626fd8 | - | - | prepared night-shift/20261230-1442-5 at 1626fd8
+2026-12-30T15:03:01+05:30 | test | test | src/nlp/totext.ts | - | - | - | - | attempt 2/3 of test failed: tests for src/nlp/totext.ts still fail after 2 repairs: suite does not compile; attempt 3/3 in 300s
+2026-12-30T15:03:01+05:30 | test | test | src/nlp/totext.ts | - | - | - | - | waiting 300s more before attempt 3/3
+2026-12-30T15:08:01+05:30 | crew | git | - | - | 1626fd8 | - | - | prepared night-shift/20261230-1442-5 at 1626fd8
+2026-12-30T15:08:20+05:30 | test | test | src/nlp/totext.ts | - | - | - | - | pausing 15 min: same failure twice (Model provider google:gemini-3.5-flash-lite stream ended before a finish_reason or [DONE] (chat.completions): the answer is incomplete.)
+2026-12-30T15:23:20+05:30 | crew | git | - | - | 1626fd8 | - | - | prepared night-shift/20261230-1442-5 at 1626fd8
+2026-12-30T15:23:30+05:30 | test | test | src/nlp/totext.ts | - | - | - | - | attempt 1/3 of test failed: Model provider google:gemini-3.5-flash-lite stream ended before a finish_reason or [DONE] (chat.completions): the answer is incomplete.; attempt 2/3 in 60s
