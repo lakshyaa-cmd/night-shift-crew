@@ -1,24 +1,26 @@
-"""The night: Scout, Tester, Saboteur, Bug Time Machine and Reporter, one file at a time."""
+"""The night: Scout, Tester (who learns from its misses), Saboteur, Bug Time Machine and Reporter, file by file."""
 
 import json
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from nightcrew.errors import ModelUnavailable, SetupError, StopNight
+from nightcrew.learn import learn, reachable_bugs, split
+from nightcrew.mutants import pick
 from nightcrew.repo import Target, commit_test, is_source, module_name, prepare
 from nightcrew.report import ItemResult, Speak, write_report
 from nightcrew.runner import measure_repo, run_command, run_tests
 from nightcrew.saboteur import sabotage
 from nightcrew.store import Night, StageRow, Store
-from nightcrew.tester import Ask, write_tests
+from nightcrew.tester import Ask, TesterReport, write_tests
 from nightcrew.time_machine import replay
 from nightcrew.timeline import log_event, redact
 
-STAGES = ("scout", "test", "sabotage", "time machine")
+STAGES = ("scout", "test", "learn", "sabotage", "time machine")
 MAX_ATTEMPTS = 3
 MIN_MUTANT_TIMEOUT = 10.0
 IMPORT_TIMEOUT = 120.0
@@ -93,13 +95,33 @@ class Crew:
         note = f"kept {report.cases} tests, {report.line_coverage}% of lines covered, {report.repairs} repairs"
         return {**asdict(report), "sha": sha, "note": note}
 
-    def _sabotage(self, file: str, test_file: str) -> Output:
+    def _timeout(self, test_file: str) -> float:
+        """How long the tests may take with a bug planted: five times a normal run."""
         started = time.monotonic()
         run_tests(self._target.path, [test_file], self._target.python)
-        timeout = max(MIN_MUTANT_TIMEOUT, (time.monotonic() - started) * 5)
-        report = sabotage(self._target.path, file, [test_file], self._target.python, self._options.mutants, timeout)
+        return max(MIN_MUTANT_TIMEOUT, (time.monotonic() - started) * 5)
+
+    def _learn(self, file: str, tested: Output, ask: Ask) -> Output:
+        first = TesterReport(**{field.name: tested[field.name] for field in fields(TesterReport)})
+        report = learn(self._target, file, first, ask, self._options.mutants, self._timeout(first.test_file))
+        if not report:
+            return {"note": "too few bugs in this file to learn from"}
+        sha = commit_test(self._target, first.test_file, f"test: catch more bugs in {file}") if report.tests else None
         return {
             **asdict(report),
+            "ml_before": report.before.ml_caught,
+            "sha": sha,
+            "note": f"kept {report.lessons_kept} of {report.lessons} lessons, {report.practice_before} then "
+            f"{report.practice_after} of {report.practice_total} practice bugs",
+        }
+
+    def _sabotage(self, file: str, test_file: str) -> Output:
+        reachable, left_out = reachable_bugs((self._target.path / file).read_bytes(), self._target)
+        bugs = pick(split(reachable)[1], self._options.mutants)
+        report = sabotage(self._target.path, file, [test_file], self._target.python, bugs, self._timeout(test_file))
+        return {
+            **asdict(report),
+            "left_out": left_out,
             "ml_total": report.ml_total,
             "ml_caught": report.ml_caught,
             "note": f"caught {report.caught} of {report.total} planted bugs, "
@@ -123,7 +145,10 @@ class Crew:
         file = (self._store.output(night, item, "scout") or {})["file"]
         if stage == "test":
             return self._test(file, self._make_ask(night, item))
-        test_file = (self._store.output(night, item, "test") or {})["test_file"]
+        tested = self._store.output(night, item, "test") or {}
+        if stage == "learn":
+            return self._learn(file, tested, self._make_ask(night, item))
+        test_file = tested["test_file"]
         return self._sabotage(file, test_file) if stage == "sabotage" else self._time_machine(file, test_file)
 
     # The loop.
@@ -134,10 +159,11 @@ class Crew:
         for attempt in range(self._store.attempts(night, item, stage) + 1, MAX_ATTEMPTS + 1):
             if self._past_hours(night):
                 raise StopNight(f"stopped: {self._options.hours:g} hours are up")
-            tested = self._store.output(night, item, "test")
+            saved = [self._store.output(night, item, name) or {} for name in ("learn", "test")]
+            sha = next((output["sha"] for output in saved if output.get("sha")), night.base)
             if stage != "scout":
                 branch = f"night-shift/{night.started:%Y%m%d-%H%M%S}-{item}"
-                prepare(self._target, branch, tested["sha"] if tested else night.base)
+                prepare(self._target, branch, sha)
             self._store.begin(night, item, stage, attempt)
             try:
                 output = self._work(night, item, stage)
@@ -209,14 +235,16 @@ class Crew:
 def _result(item: int, rows: list[StageRow], cost: float) -> ItemResult:
     done = {row.stage: row.output or {} for row in rows if row.status == "done"}
     failed = next((row for row in reversed(rows) if row.stage not in done and row.status in ("failed", "stopped")), None)
-    test, planted, past = done.get("test", {}), done.get("sabotage", {}), done.get("time machine", {})
+    learned, planted, past = done.get("learn", {}), done.get("sabotage", {}), done.get("time machine", {})
+    test = learned.get("tests") or done.get("test", {})
+    before = learned.get("before") if planted else None
     return ItemResult(
         item=item,
         file=done["scout"]["file"],
         coverage_before=done["scout"]["coverage"],
         coverage_new=test.get("line_coverage"),
         cases=test.get("cases"),
-        repairs=test.get("repairs", 0),
+        repairs=done.get("test", {}).get("repairs", 0),
         flaky=len(test.get("flaky", [])),
         suspected_bugs=tuple(test.get("suspected_bugs", [])),
         planted=planted.get("total", 0),
@@ -227,6 +255,9 @@ def _result(item: int, rows: list[StageRow], cost: float) -> ItemResult:
         past_caught=past.get("caught", 0),
         past_not_run=past.get("not_run", 0),
         cost=cost,
+        left_out=planted.get("left_out", 0),
+        planted_before=before["caught"] if before else None,
+        ml_before=learned["ml_before"] if before else None,
         problem=f"{failed.stage}: {failed.error}" if failed else None,
     )
 

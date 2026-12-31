@@ -9,7 +9,7 @@ nightcrew run https://github.com/karpathy/micrograd --with torch
 ```
 
 ## Website
-The [website](web) has a bug lab where you pick the test that catches a silent ML bug, a dashboard of every night, and a replayable report for each one, all built from `runs/`.
+The [website](web) has a bug lab where you pick the test that catches a silent ML bug, a dashboard of every night, a replayable report for each one, and the benchmark, all built from `runs/` and `benchmark/results.json`.
 
 ```bash
 cd web && npm install && npm run dev      # http://localhost:3000
@@ -29,11 +29,22 @@ Short real runs on December 31, 2026, two files per repo, with Gemini 3.5 Flash-
 
 The micrograd run cost about $0.01 and this einops run about $0.04. The micrograd past bug was a real autograd mistake in how gradients flowed back. On einops the new tests are still weak: they miss more than half of the planted bugs. An earlier einops run on `_backends.py` did worse, catching 3 of 20.
 
+## Does learning help?
+The **Learn** step shows the model some of the bugs its tests missed and asks for better tests. To see if that works, the crew ran on 20 files from five ML repos it wasn't tuned on: scikit-lego, metric-learn, category_encoders, vector-quantize-pytorch and pytorch-metric-learning. The lessons ran twice from the same first tests, and every score uses hidden bugs the model was never shown.
+
+| | Before | After, first run | After, second run |
+|---|---|---|---|
+| Hidden bugs caught | 149/358 (42%) | 176/358 (49%) | 170/358 (47%) |
+| Of those, ML bugs | 39/101 (39%) | 48/101 (48%) | 47/101 (47%) |
+
+It's a modest gain. 10 files improved, 9 stayed the same, and one never got working tests, so it has no score. Files were picked by a rule before any score was known: up to four per repo, those with the most possible ML bugs that are small enough to send whole. Some planted bugs don't change what the code does, so 100% isn't possible. On micrograd and einops, where the step was tuned, one run went from 36 to 53 of 82, which is why those don't count here. Every file is in [benchmark/results.json](benchmark/results.json).
+
 ## How it works
 ```mermaid
 flowchart LR
-  S[Scout] --> T[Tester] --> SA[Saboteur] --> TM[Bug Time Machine] --> R[Reporter]
+  S[Scout] --> T[Tester] --> L[Learn] --> SA[Saboteur] --> TM[Bug Time Machine] --> R[Reporter]
   T <-. write, then repair .-> M[[Gemini]]
+  L <-. missed bugs, then better tests .-> M
   T -- pytest x3 --> Repo[(the crew's own clone)]
   SA -- one planted bug at a time --> Repo
   TM -- each past fix --> Repo
@@ -42,9 +53,10 @@ flowchart LR
 
 1. **Scout** runs the repo's own tests once with `coverage` and picks the file with the most untested lines. It skips files that can't be imported here, such as those for an optional package.
 2. **Tester** gives the model the file and one of the repo's tests as a style example, with rules for ML code: fixed seeds, tolerances, tiny CPU-only data, arrays whose sides differ so a wrong axis shows. It runs the answer three times and sends failures back for repair, twice at most. Only a file whose tests all pass three runs in a row is kept. If the code itself looks wrong, the model must report a suspected bug instead of locking the wrong output in.
-3. **Saboteur** plants one bug at a time, using Python's `ast`, and checks whether a test fails.
-4. **Bug Time Machine** runs the new tests just before and just after each past bug fix to the file. A bug counts as caught only if a test fails before the fix and passes on it.
-5. **Reporter** writes `runs/<night>/`: `morning-report.md`, `dashboard.html`, `results.jsonl`, a spoken summary (recorded on a Mac) and the timeline.
+3. **Learn** splits the file's possible bugs into two halves that never share a line. It plants bugs from the practice half and gives the Tester up to three short lessons, each on one function, small class or method whose bugs its tests missed. New tests are added to the old ones only if they pass three runs in a row and catch more practice bugs; one that fails gets a single repair, then is dropped. Files with fewer than 12 possible bugs skip this step, and code for a package that isn't installed is never used for bugs.
+4. **Saboteur** plants one bug at a time, using Python's `ast`, and checks whether a test fails. After a split it uses only the hidden half, which the Tester was never shown, and the report gives the score before and after learning on those same bugs.
+5. **Bug Time Machine** runs the new tests just before and just after each past bug fix to the file. A bug counts as caught only if a test fails before the fix and passes on it.
+6. **Reporter** writes `runs/<night>/`: `morning-report.md`, `dashboard.html`, `results.jsonl`, a spoken summary (recorded on a Mac) and the timeline.
 
 Each file's tests are committed to their own `night-shift/…` branch in the crew's clone. Nothing is pushed.
 

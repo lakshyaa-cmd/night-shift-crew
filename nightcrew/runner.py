@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 from nightcrew.errors import SetupError
 
@@ -39,6 +40,8 @@ class TestRun:
     problem: str = ""
     """Why the tests could not run."""
     line_coverage: float | None = None
+    missing_lines: tuple[int, ...] = ()
+    """Lines of the covered file that no test ran."""
     timed_out: bool = False
 
 
@@ -91,7 +94,7 @@ def run_command(
         process.wait()
 
 
-def _coverage(python: str, target: Path, data: Path) -> dict[str, dict[str, float]]:
+def _coverage(python: str, target: Path, data: Path) -> dict[str, dict[str, Any]]:
     """Coverage numbers per file, relative to the repo; empty when nothing was measured."""
     out = data.with_suffix(".json")
     run_command(
@@ -99,7 +102,8 @@ def _coverage(python: str, target: Path, data: Path) -> dict[str, dict[str, floa
     )
     if not out.exists():
         return {}
-    return {file: entry["summary"] for file, entry in json.loads(out.read_text())["files"].items()}
+    files: dict[str, dict[str, Any]] = json.loads(out.read_text())["files"]
+    return files
 
 
 def run_tests(
@@ -126,7 +130,10 @@ def run_tests(
         if not cover:
             return run
         found = _coverage(python, target, data).get(cover)
-        return replace(run, line_coverage=round(found["percent_covered"], 2) if found else None)
+        if not found:
+            return run
+        percent = round(found["summary"]["percent_covered"], 2)
+        return replace(run, line_coverage=percent, missing_lines=tuple(found["missing_lines"]))
 
 
 def measure_repo(target: Path, python: str) -> dict[str, dict[str, float]]:
@@ -152,4 +159,4 @@ def measure_repo(target: Path, python: str) -> dict[str, dict[str, float]]:
                 f"none of the repo's own tests pass, so there is nothing to build on. If a package is missing, "
                 f"add it with --with.\n{_tail(output)}"
             )
-        return _coverage(python, target, data)
+        return {file: entry["summary"] for file, entry in _coverage(python, target, data).items()}

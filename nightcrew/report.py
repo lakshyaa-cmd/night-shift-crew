@@ -42,6 +42,11 @@ class ItemResult:
     past_not_run: int
     cost: float
     problem: str | None
+    planted_before: int | None = None
+    """Bugs the first tests caught, out of the same ones, before the Tester learned from its misses."""
+    ml_before: int | None = None
+    left_out: int = 0
+    """Possible bugs that were never planted, because their code needs a package that isn't installed."""
 
 
 @dataclass(frozen=True)
@@ -58,6 +63,9 @@ class Totals:
     past_caught: int
     past_not_run: int
     cost: float
+    planted_before: int
+    ml_before: int
+    """Files with too few bugs to learn from count the same before and after."""
 
 
 def _totals(results: Sequence[ItemResult]) -> Totals:
@@ -77,6 +85,8 @@ def _totals(results: Sequence[ItemResult]) -> Totals:
         total("past_caught"),
         total("past_not_run"),
         sum(result.cost for result in results),
+        sum(r.planted_caught if r.planted_before is None else r.planted_before for r in results),
+        sum(r.ml_caught if r.ml_before is None else r.ml_before for r in results),
     )
 
 
@@ -106,6 +116,15 @@ def _one_line(text: str) -> str:
 def format_markdown(name: str, results: Sequence[ItemResult], stopped: str | None) -> str:
     totals = _totals(results)
     past = _cell(totals.past_caught, totals.past_checked, totals.past_not_run)
+    before = (
+        [
+            f"- Before learning from its misses: {_score(totals.planted_before, totals.planted)}, "
+            f"ML bugs: {_score(totals.ml_before, totals.ml_planted)}"
+        ]
+        if any(result.planted_before is not None for result in results)
+        else []
+    )
+    left_out = sum(result.left_out for result in results)
     problems = [f"- `{result.file}`: {_one_line(result.problem)}" for result in results if result.problem]
     bugs = [f"- `{result.file}`: {bug}" for result in results for bug in result.suspected_bugs]
     per_file = f" (${totals.cost / totals.tested:.2f} per tested file)" if totals.tested else ""
@@ -125,6 +144,8 @@ def format_markdown(name: str, results: Sequence[ItemResult], stopped: str | Non
             f"- Tests kept (each passed 3 runs in a row): {totals.cases}",
             f"- Planted bugs caught: {_score(totals.planted_caught, totals.planted)}",
             f"- Of those, ML bugs: {_score(totals.ml_caught, totals.ml_planted)}",
+            *before,
+            *([f"- Possible bugs left out, in code for packages not installed here: {left_out}"] if left_out else []),
             f"- Real past bugs the tests would have caught: {past}",
             f"- Flaky tests sent back for repair: {totals.flaky}",
             f"- Model spend: ${totals.cost:.2f}{per_file}",

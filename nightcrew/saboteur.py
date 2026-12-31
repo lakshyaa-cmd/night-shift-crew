@@ -8,7 +8,7 @@ from pathlib import Path
 from types import FrameType
 from typing import Literal
 
-from nightcrew.mutants import apply, find_mutants, pick
+from nightcrew.mutants import Mutant, apply
 from nightcrew.runner import TestRun, run_tests
 
 Outcome = Literal["caught", "crashed", "timed out", "survived"]
@@ -64,12 +64,14 @@ def _restored(path: Path, original: bytes) -> Iterator[None]:
             signal.signal(number, handler)
 
 
-def sabotage(target: Path, file: str, tests: Sequence[str], python: str, count: int, timeout: float) -> SabotageReport:
+def sabotage(
+    target: Path, file: str, tests: Sequence[str], python: str, mutants: Sequence[Mutant], timeout: float
+) -> SabotageReport:
     path = target / file
     original = path.read_bytes()
     results = []
     with _restored(path, original):
-        for mutant in pick(find_mutants(original), count):
+        for mutant in mutants:
             path.write_bytes(apply(original, mutant))
             outcome = _outcome(run_tests(target, tests, python, timeout=timeout))
             results.append(MutantResult(mutant.line, mutant.description, outcome, mutant.ml))

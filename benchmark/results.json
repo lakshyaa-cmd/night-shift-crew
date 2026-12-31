@@ -1,0 +1,341 @@
+{
+ "date": "2026-12-31",
+ "model": "gemini-3.5-flash-lite",
+ "requests": 207,
+ "files": [
+  {
+   "repo": "koaning/scikit-lego",
+   "commit": "6252ba8d863ee5b198ad7664bda769e43dcb1c8b",
+   "file": "sklego/naive_bayes.py",
+   "planted": 20,
+   "before": 11,
+   "after": [
+    13,
+    11
+   ],
+   "mlPlanted": 8,
+   "mlBefore": 6,
+   "mlAfter": [
+    6,
+    6
+   ]
+  },
+  {
+   "repo": "koaning/scikit-lego",
+   "commit": "6252ba8d863ee5b198ad7664bda769e43dcb1c8b",
+   "file": "sklego/feature_selection/mrmr.py",
+   "planted": 20,
+   "before": 18,
+   "after": [
+    18,
+    18
+   ],
+   "mlPlanted": 7,
+   "mlBefore": 7,
+   "mlAfter": [
+    7,
+    7
+   ]
+  },
+  {
+   "repo": "koaning/scikit-lego",
+   "commit": "6252ba8d863ee5b198ad7664bda769e43dcb1c8b",
+   "file": "sklego/decomposition/pca_reconstruction.py",
+   "planted": 9,
+   "before": 5,
+   "after": [
+    6,
+    6
+   ],
+   "mlPlanted": 3,
+   "mlBefore": 2,
+   "mlAfter": [
+    2,
+    2
+   ]
+  },
+  {
+   "repo": "koaning/scikit-lego",
+   "commit": "6252ba8d863ee5b198ad7664bda769e43dcb1c8b",
+   "file": "sklego/meta/subjective_classifier.py",
+   "planted": 16,
+   "before": 8,
+   "after": [
+    8,
+    8
+   ],
+   "mlPlanted": 3,
+   "mlBefore": 0,
+   "mlAfter": [
+    0,
+    0
+   ]
+  },
+  {
+   "repo": "scikit-learn-contrib/metric-learn",
+   "commit": "8eb775ea82c41829bc583629ca3fab0fd8f204fc",
+   "file": "metric_learn/mmc.py",
+   "planted": 20,
+   "before": 5,
+   "after": [
+    6,
+    6
+   ],
+   "mlPlanted": 7,
+   "mlBefore": 0,
+   "mlAfter": [
+    0,
+    0
+   ]
+  },
+  {
+   "repo": "scikit-learn-contrib/metric-learn",
+   "commit": "8eb775ea82c41829bc583629ca3fab0fd8f204fc",
+   "file": "metric_learn/lsml.py",
+   "planted": 20,
+   "before": 6,
+   "after": [
+    11,
+    10
+   ],
+   "mlPlanted": 7,
+   "mlBefore": 3,
+   "mlAfter": [
+    5,
+    5
+   ]
+  },
+  {
+   "repo": "scikit-learn-contrib/metric-learn",
+   "commit": "8eb775ea82c41829bc583629ca3fab0fd8f204fc",
+   "file": "metric_learn/nca.py",
+   "planted": 18,
+   "before": 4,
+   "after": [
+    8,
+    4
+   ],
+   "mlPlanted": 2,
+   "mlBefore": 0,
+   "mlAfter": [
+    1,
+    0
+   ]
+  },
+  {
+   "repo": "scikit-learn-contrib/metric-learn",
+   "commit": "8eb775ea82c41829bc583629ca3fab0fd8f204fc",
+   "file": "metric_learn/lfda.py",
+   "planted": 20,
+   "before": 5,
+   "after": [
+    5,
+    5
+   ],
+   "mlPlanted": 3,
+   "mlBefore": 3,
+   "mlAfter": [
+    3,
+    3
+   ]
+  },
+  {
+   "repo": "scikit-learn-contrib/category_encoders",
+   "commit": "c5afa6a64daa00eb8946848663ec8e71c3119c46",
+   "file": "category_encoders/james_stein.py",
+   "planted": 20,
+   "before": 3,
+   "after": [
+    9,
+    10
+   ],
+   "mlPlanted": 8,
+   "mlBefore": 1,
+   "mlAfter": [
+    4,
+    4
+   ]
+  },
+  {
+   "repo": "scikit-learn-contrib/category_encoders",
+   "commit": "c5afa6a64daa00eb8946848663ec8e71c3119c46",
+   "file": "category_encoders/rankhot.py",
+   "planted": 20,
+   "before": 17,
+   "after": [
+    17,
+    17
+   ],
+   "mlPlanted": 2,
+   "mlBefore": 2,
+   "mlAfter": [
+    2,
+    2
+   ]
+  },
+  {
+   "repo": "scikit-learn-contrib/category_encoders",
+   "commit": "c5afa6a64daa00eb8946848663ec8e71c3119c46",
+   "file": "category_encoders/wrapper.py",
+   "planted": 20,
+   "before": 16,
+   "after": [
+    16,
+    16
+   ],
+   "mlPlanted": 3,
+   "mlBefore": 2,
+   "mlAfter": [
+    2,
+    2
+   ]
+  },
+  {
+   "repo": "scikit-learn-contrib/category_encoders",
+   "commit": "c5afa6a64daa00eb8946848663ec8e71c3119c46",
+   "file": "category_encoders/target_encoder.py",
+   "planted": 20,
+   "before": 9,
+   "after": [
+    10,
+    9
+   ],
+   "mlPlanted": 2,
+   "mlBefore": 0,
+   "mlAfter": [
+    0,
+    0
+   ]
+  },
+  {
+   "repo": "lucidrains/vector-quantize-pytorch",
+   "commit": "6684c2229eea6efbd22c0a6a29d0cb46934e0df1",
+   "file": "vector_quantize_pytorch/finite_scalar_perturbation.py",
+   "planted": 20,
+   "before": 6,
+   "after": [
+    11,
+    11
+   ],
+   "mlPlanted": 9,
+   "mlBefore": 3,
+   "mlAfter": [
+    5,
+    5
+   ]
+  },
+  {
+   "repo": "lucidrains/vector-quantize-pytorch",
+   "commit": "6684c2229eea6efbd22c0a6a29d0cb46934e0df1",
+   "file": "vector_quantize_pytorch/lookup_free_quantization.py",
+   "planted": 20,
+   "before": 7,
+   "after": [
+    9,
+    9
+   ],
+   "mlPlanted": 7,
+   "mlBefore": 1,
+   "mlAfter": [
+    2,
+    2
+   ]
+  },
+  {
+   "repo": "lucidrains/vector-quantize-pytorch",
+   "commit": "6684c2229eea6efbd22c0a6a29d0cb46934e0df1",
+   "file": "vector_quantize_pytorch/latent_quantization.py",
+   "planted": 20,
+   "before": 9,
+   "after": [
+    9,
+    9
+   ],
+   "mlPlanted": 6,
+   "mlBefore": 4,
+   "mlAfter": [
+    4,
+    4
+   ]
+  },
+  {
+   "repo": "lucidrains/vector-quantize-pytorch",
+   "commit": "6684c2229eea6efbd22c0a6a29d0cb46934e0df1",
+   "file": "vector_quantize_pytorch/evo_lookup_free_quantization.py",
+   "planted": 20,
+   "before": 8,
+   "after": [
+    8,
+    9
+   ],
+   "mlPlanted": 6,
+   "mlBefore": 3,
+   "mlAfter": [
+    3,
+    3
+   ]
+  },
+  {
+   "repo": "KevinMusgrave/pytorch-metric-learning",
+   "commit": "5da174a7aa80c38557fa78b8eb3b16b457281a3e",
+   "file": "src/pytorch_metric_learning/losses/fast_ap_loss.py",
+   "planted": 20,
+   "before": 1,
+   "after": [
+    1,
+    1
+   ],
+   "mlPlanted": 7,
+   "mlBefore": 0,
+   "mlAfter": [
+    0,
+    0
+   ]
+  },
+  {
+   "repo": "KevinMusgrave/pytorch-metric-learning",
+   "commit": "5da174a7aa80c38557fa78b8eb3b16b457281a3e",
+   "file": "src/pytorch_metric_learning/losses/smooth_ap_loss.py",
+   "planted": 17,
+   "before": 5,
+   "after": [
+    5,
+    5
+   ],
+   "mlPlanted": 6,
+   "mlBefore": 0,
+   "mlAfter": [
+    0,
+    0
+   ]
+  },
+  {
+   "repo": "KevinMusgrave/pytorch-metric-learning",
+   "commit": "5da174a7aa80c38557fa78b8eb3b16b457281a3e",
+   "file": "src/pytorch_metric_learning/losses/circle_loss.py",
+   "planted": 18,
+   "before": 6,
+   "after": [
+    6,
+    6
+   ],
+   "mlPlanted": 5,
+   "mlBefore": 2,
+   "mlAfter": [
+    2,
+    2
+   ]
+  },
+  {
+   "repo": "KevinMusgrave/pytorch-metric-learning",
+   "commit": "5da174a7aa80c38557fa78b8eb3b16b457281a3e",
+   "file": "src/pytorch_metric_learning/losses/rank_n_contrast_loss.py",
+   "planted": 0,
+   "before": null,
+   "after": [],
+   "mlPlanted": 0,
+   "mlBefore": null,
+   "mlAfter": []
+  }
+ ]
+}

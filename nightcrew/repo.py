@@ -163,7 +163,7 @@ def prepare(target: Target, branch: str, sha: str) -> None:
 
 
 def commit_test(target: Target, test_file: str, message: str) -> str:
-    changed = git(target.path, "status", "--porcelain", "--untracked-files=no")
+    changed = git(target.path, "status", "--porcelain", "--untracked-files=no", "--", ".", f":(exclude){test_file}")
     if changed:
         raise RuntimeError(f"the new tests changed the repo's own files: {changed}")
     git(target.path, "add", "-f", "--", test_file)

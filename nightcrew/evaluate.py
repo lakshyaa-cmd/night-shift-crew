@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from nightcrew.mutants import find_mutants, pick
 from nightcrew.runner import run_tests
 from nightcrew.saboteur import SabotageReport, sabotage
 
@@ -38,8 +39,9 @@ def evaluate(
         raise CannotScore("no test passed: every one was skipped")
     if run.line_coverage is None:
         raise CannotScore(f"the tests never import {file} from {target}; is the package installed with `pip install -e`?")
+    bugs = pick(find_mutants((target / file).read_bytes()), mutants)
     # A planted endless loop should not cost minutes: allow five times the normal run.
-    report = sabotage(target, file, tests, python, mutants, max(min_timeout, seconds * 5))
+    report = sabotage(target, file, tests, python, bugs, max(min_timeout, seconds * 5))
     return EvalResult(file, tuple(tests), run.passed, run.line_coverage, report)
 
 
