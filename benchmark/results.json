@@ -1,7 +1,7 @@
 {
  "date": "2026-12-31",
  "model": "gemini-3.5-flash-lite",
- "requests": 207,
+ "requests": 339,
  "files": [
   {
    "repo": "koaning/scikit-lego",
@@ -336,6 +336,187 @@
    "mlPlanted": 0,
    "mlBefore": null,
    "mlAfter": []
+  },
+  {
+   "repo": "Raschka-research-group/coral-pytorch",
+   "commit": "9129c609d25de5bfcaf2ee10eec934049abee596",
+   "file": "coral_pytorch/dataset.py",
+   "planted": 11,
+   "before": 10,
+   "after": [
+    10,
+    10
+   ],
+   "mlPlanted": 4,
+   "mlBefore": 4,
+   "mlAfter": [
+    4,
+    4
+   ]
+  },
+  {
+   "repo": "Raschka-research-group/coral-pytorch",
+   "commit": "9129c609d25de5bfcaf2ee10eec934049abee596",
+   "file": "coral_pytorch/losses.py",
+   "planted": 19,
+   "before": 6,
+   "after": [
+    11,
+    11
+   ],
+   "mlPlanted": 3,
+   "mlBefore": 1,
+   "mlAfter": [
+    3,
+    3
+   ]
+  },
+  {
+   "repo": "lucidrains/rotary-embedding-torch",
+   "commit": "6d7071e10d8aefa651526b797c00d33d106f1473",
+   "file": "rotary_embedding_torch/rotary_embedding_torch.py",
+   "planted": 20,
+   "before": 11,
+   "after": [
+    13,
+    13
+   ],
+   "mlPlanted": 4,
+   "mlBefore": 3,
+   "mlAfter": [
+    3,
+    3
+   ]
+  },
+  {
+   "repo": "rasbt/mlxtend",
+   "commit": "1aee767ef57b84a8191511a08955c583b65de382",
+   "file": "mlxtend/evaluate/bias_variance_decomp.py",
+   "planted": 20,
+   "before": 13,
+   "after": [
+    16,
+    16
+   ],
+   "mlPlanted": 10,
+   "mlBefore": 5,
+   "mlAfter": [
+    8,
+    8
+   ]
+  },
+  {
+   "repo": "rasbt/mlxtend",
+   "commit": "1aee767ef57b84a8191511a08955c583b65de382",
+   "file": "mlxtend/classifier/multilayerperceptron.py",
+   "planted": 20,
+   "before": 5,
+   "after": [
+    10,
+    11
+   ],
+   "mlPlanted": 8,
+   "mlBefore": 1,
+   "mlAfter": [
+    4,
+    4
+   ]
+  },
+  {
+   "repo": "rasbt/mlxtend",
+   "commit": "1aee767ef57b84a8191511a08955c583b65de382",
+   "file": "mlxtend/evaluate/ttest.py",
+   "planted": 20,
+   "before": 5,
+   "after": [
+    7,
+    7
+   ],
+   "mlPlanted": 7,
+   "mlBefore": 2,
+   "mlAfter": [
+    4,
+    4
+   ]
+  },
+  {
+   "repo": "rasbt/mlxtend",
+   "commit": "1aee767ef57b84a8191511a08955c583b65de382",
+   "file": "mlxtend/frequent_patterns/apriori.py",
+   "planted": 20,
+   "before": 9,
+   "after": [
+    15,
+    13
+   ],
+   "mlPlanted": 6,
+   "mlBefore": 4,
+   "mlAfter": [
+    5,
+    6
+   ]
+  },
+  {
+   "repo": "jacobgil/pytorch-grad-cam",
+   "commit": "1be7f1c9622aae430c970921377eea569b159100",
+   "file": "pytorch_grad_cam/base_cam.py",
+   "planted": 20,
+   "before": 11,
+   "after": [
+    12,
+    12
+   ],
+   "mlPlanted": 6,
+   "mlBefore": 2,
+   "mlAfter": [
+    3,
+    3
+   ]
+  },
+  {
+   "repo": "jacobgil/pytorch-grad-cam",
+   "commit": "1be7f1c9622aae430c970921377eea569b159100",
+   "file": "pytorch_grad_cam/metrics/arcc.py",
+   "planted": 0,
+   "before": null,
+   "after": [],
+   "mlPlanted": 0,
+   "mlBefore": null,
+   "mlAfter": []
+  },
+  {
+   "repo": "jacobgil/pytorch-grad-cam",
+   "commit": "1be7f1c9622aae430c970921377eea569b159100",
+   "file": "pytorch_grad_cam/utils/model_targets.py",
+   "planted": 20,
+   "before": 12,
+   "after": [
+    13,
+    12
+   ],
+   "mlPlanted": 5,
+   "mlBefore": 3,
+   "mlAfter": [
+    3,
+    3
+   ]
+  },
+  {
+   "repo": "jacobgil/pytorch-grad-cam",
+   "commit": "1be7f1c9622aae430c970921377eea569b159100",
+   "file": "pytorch_grad_cam/utils/svd_on_activations.py",
+   "planted": 19,
+   "before": 4,
+   "after": [
+    7,
+    7
+   ],
+   "mlPlanted": 4,
+   "mlBefore": 2,
+   "mlAfter": [
+    2,
+    2
+   ]
   }
  ]
 }

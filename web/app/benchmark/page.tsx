@@ -8,11 +8,11 @@ export const metadata: Metadata = { title: "Benchmark", description: "Does the c
 
 const RULES = [
   ["The score uses hidden bugs", "Each file’s possible bugs are split in two. The model sees only misses from the practice half. Every score here comes from the other half."],
-  ["Files were picked by a rule", "From each repo, up to four files with the most possible ML bugs, small enough to send whole. The list was fixed before any score was known."],
+  ["Files were picked by a rule", "From each repo, up to four files with the most possible ML bugs that can be imported and are small enough to send whole. The list was fixed before any score was known."],
   ["The same start, two runs", "Both runs of lessons began from the same first tests. Where they differ, that’s the luck in the model’s answers."],
   ["Lessons can’t remove a test", "New tests are only added, so a score can hardly fall. The question is how much it rises."],
   ["Some bugs can’t be caught", "A few planted bugs don’t change what the code does. No test could notice those, so 100% isn’t possible."],
-  ["One model, one evening", "All of this is one small, cheap model on one laptop. Another model or another choice of files would score differently."],
+  ["One small model", "All of this is one cheap model on one laptop. Another model or another choice of files would score differently."],
 ] as const;
 
 /** Before and after on one bar. The gain drawn is the smaller of the two runs. */
@@ -36,7 +36,7 @@ export default function BenchmarkPage() {
   return (
     <Shell theme="morning" page="/benchmark">
       <PageHead title={<>Does it learn <em>from its misses?</em></>}>
-        <p>Yes, a little. After lessons, tests caught {percent(low, total.planted)}% to {percent(high, total.planted)}% of hidden bugs, up from {percent(total.before, total.planted)}%. This is {files.length} files in {repos.length} open source ML repos the crew wasn’t tuned on.</p>
+        <p>Yes, though it still misses almost half. After lessons, tests caught {percent(low, total.planted)}% to {percent(high, total.planted)}% of hidden bugs, up from {percent(total.before, total.planted)}%. This is {files.length} files in {repos.length} open source ML repos the crew wasn’t tuned on.</p>
       </PageHead>
       <div className="wrap frame">
         <dl className="facts">

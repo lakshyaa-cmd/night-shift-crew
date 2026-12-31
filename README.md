@@ -30,14 +30,14 @@ Short real runs on December 31, 2026, two files per repo, with Gemini 3.5 Flash-
 The micrograd run cost about $0.01 and this einops run about $0.04. The micrograd past bug was a real autograd mistake in how gradients flowed back. On einops the new tests are still weak: they miss more than half of the planted bugs. An earlier einops run on `_backends.py` did worse, catching 3 of 20.
 
 ## Does learning help?
-The **Learn** step shows the model some of the bugs its tests missed and asks for better tests. To see if that works, the crew ran on 20 files from five ML repos it wasn't tuned on: scikit-lego, metric-learn, category_encoders, vector-quantize-pytorch and pytorch-metric-learning. The lessons ran twice from the same first tests, and every score uses hidden bugs the model was never shown.
+The **Learn** step shows the model some of the bugs its tests missed and asks for better tests. To see if that works, the crew ran on 31 files from nine ML repos it wasn't tuned on: scikit-lego, metric-learn, category_encoders, mlxtend, vector-quantize-pytorch, pytorch-metric-learning, coral-pytorch, rotary-embedding-torch and pytorch-grad-cam. The lessons ran twice from the same first tests, and every score uses hidden bugs the model was never shown.
 
 | | Before | After, first run | After, second run |
 |---|---|---|---|
-| Hidden bugs caught | 149/358 (42%) | 176/358 (49%) | 170/358 (47%) |
-| Of those, ML bugs | 39/101 (39%) | 48/101 (48%) | 47/101 (47%) |
+| Hidden bugs caught | 235/547 (43%) | 290/547 (53%) | 282/547 (52%) |
+| Of those, ML bugs | 66/158 (42%) | 87/158 (55%) | 87/158 (55%) |
 
-It's a modest gain. 10 files improved, 9 stayed the same, and one never got working tests, so it has no score. Files were picked by a rule before any score was known: up to four per repo, those with the most possible ML bugs that are small enough to send whole. Some planted bugs don't change what the code does, so 100% isn't possible. On micrograd and einops, where the step was tuned, one run went from 36 to 53 of 82, which is why those don't count here. Every file is in [benchmark/results.json](benchmark/results.json).
+19 files improved, 10 stayed the same, and two never got working tests, so they have no score. Tests still miss almost half of the bugs. Files were picked by a rule before any score was known: up to four per repo, those with the most possible ML bugs that can be imported and are small enough to send whole. Some planted bugs don't change what the code does, so 100% isn't possible. On micrograd and einops, where the step was tuned, one run went from 36 to 53 of 82, which is why those don't count here. Every file is in [benchmark/results.json](benchmark/results.json).
 
 ## How it works
 ```mermaid
