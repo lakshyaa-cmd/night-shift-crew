@@ -19,6 +19,14 @@ def test_report_keeps_missed_and_not_run_apart() -> None:
     assert "| `pkg/b.py` | 40.0% | – | – | – | – | – | $0.05 |" in text
 
 
+def test_dropped_tests_are_shown_because_a_real_bug_could_be_why() -> None:
+    result = replace(DONE, suspected_bugs=(), dropped=("test_mean: assert 1 == <b>2</b>",))
+    assert "- `pkg/loss.py`: test_mean: assert 1 == <b>2</b>" in format_markdown("x", [result], None)
+    page = format_dashboard("t", [result], None, [], "", False)
+    assert "Dropped test_mean: assert 1 == &lt;b&gt;2&lt;/b&gt;" in page
+    assert "1 dropped test to check" in page and "nothing needs you" not in page
+
+
 def test_spoken_summary() -> None:
     text = spoken_summary([DONE, FAILED])
     assert (

@@ -22,6 +22,7 @@ from nightcrew.tester import (
     TESTS_TIMEOUT,
     Ask,
     TesterReport,
+    drop_tests,
     extract_code,
     repair_prompt,
     suspected_bugs,
@@ -161,20 +162,6 @@ def _renamed(code: str, extra: str) -> str:
 
 def add_tests(code: str, extra: str) -> str:
     return f"{code.rstrip()}\n\n\n{_renamed(code, extra).strip()}\n"
-
-
-def drop_tests(code: str, failing: Sequence[str]) -> str:
-    """The code without the tests pytest named, such as `tests.test_x::test_a[1-2]`."""
-    names = {test.split("::")[-1].split("[")[0] for test in failing}
-    lines = code.splitlines()
-    for node in ast.walk(ast.parse(code)):
-        if isinstance(node, Function) and node.name in names:
-            start = min([node.lineno, *(decorator.lineno for decorator in node.decorator_list)]) - 1
-            end = node.end_lineno or node.lineno
-            # A class can't be left empty, so a dropped method becomes `pass`.
-            rest = [f"{' ' * node.col_offset}pass"] if node.col_offset else [""]
-            lines = [*lines[:start], *rest, *[""] * (end - start - 1), *lines[end:]]
-    return re.sub(r"\n{4,}", "\n\n\n", "\n".join(lines)).strip() + "\n"
 
 
 def _prompt(file: str, source: str, code: str, part: Part, missed: Sequence[Mutant], missing: Sequence[int]) -> str:

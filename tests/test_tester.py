@@ -73,3 +73,28 @@ def test_repo_changes_by_the_new_tests_are_refused(target: Target) -> None:
     with pytest.raises(RuntimeError, match="changed the repo's own files"):
         commit_test(target, "tests/test_imports.py", "x")
     git(target.path, "checkout", "-q", "--", ".")
+
+
+def test_expected_values_are_computed_in_the_test_not_guessed(target: Target) -> None:
+    asked: list[str] = []
+
+    def ask(prompt: str) -> str:
+        asked.append(prompt)
+        return BAD if len(asked) == 1 else GOOD_GRADES
+
+    write_tests(target, "grades.py", ask)
+    assert len(asked) == 2
+    assert all("short, separate version of the math" in prompt for prompt in asked)
+
+
+def test_a_test_that_never_gets_fixed_is_dropped_and_the_rest_kept(target: Target) -> None:
+    mixed = GOOD_GRADES.removesuffix("```") + "\n\ndef test_wrong():\n    assert grade(1) == 'pass'\n```"
+    report = write_tests(target, "grades.py", lambda prompt: mixed)
+    assert (report.cases, report.repairs) == (1, 2)
+    assert report.dropped == ("test_wrong: AssertionError: assert 'fail' == 'pass'",)
+    assert "test_wrong" not in (target.path / report.test_file).read_text()
+
+
+def test_a_file_whose_tests_all_fail_is_refused(target: Target) -> None:
+    with pytest.raises(RuntimeError, match="still fail after 2 repairs: 1 failing"):
+        write_tests(target, "grades.py", lambda prompt: BAD)

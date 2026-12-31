@@ -5,12 +5,14 @@ import sqlite3
 import subprocess
 import sys
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 from conftest import GOOD_GRADES, GOOD_STATS
 
-from nightcrew.crew import Crew, Options, status
+from nightcrew import tester
+from nightcrew.crew import Crew, Options, _saved_tests, status
 from nightcrew.errors import ModelUnavailable, SetupError, StopNight
 from nightcrew.repo import Target, git
 from nightcrew.store import Night, Store
@@ -185,3 +187,9 @@ def test_kill_9_mid_stage_loses_nothing_that_was_finished(target: Target, tmp_pa
     assert found["grades.py"]["planted_caught"] == 3
     assert (tmp_path / "calls").read_text().count("call") == 2, "finished stages were not paid for again"
     assert (target.path / "grades.py").read_text() != "planted bug"
+
+
+def test_a_night_saved_before_dropped_tests_were_recorded_can_carry_on() -> None:
+    saved = asdict(tester.TesterReport("tests/test_x.py", 1, 0, (), (), 100.0))
+    del saved["dropped"]
+    assert _saved_tests({**saved, "sha": "abc"}).dropped == ()

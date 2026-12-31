@@ -1,7 +1,8 @@
 """Has the model write tests for one file, and keeps them only if they pass three runs in a row."""
 
+import ast
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -14,6 +15,7 @@ TESTS_TIMEOUT = 180.0
 MAX_SOURCE = 24_000
 MAX_EXAMPLE = 4_000
 MAX_FAILURES = 8_000
+MAX_REASON = 200
 
 Ask = Callable[[str], str]
 
@@ -24,7 +26,8 @@ RULES = """Rules:
 - For numeric and ML code:
   - Fix every random seed inside the test, and pass random_state where the code takes one.
   - Compare floats with a tolerance (pytest.approx, numpy.testing.assert_allclose, torch.testing.assert_close), never with ==.
-  - Work out expected values by hand from small inputs. Use arrays whose sides differ (2x3, not 2x2), so a wrong axis shows up.
+  - Don't do arithmetic in your head: a wrong expected value gets the test thrown away. Unless the value is obvious at a glance, compute it inside the test with a short, separate version of the math, written from the definition with plain loops. Never get it from the code under test or copy its lines.
+  - Use small inputs, and arrays whose sides differ (2x3, not 2x2), so a wrong axis shows up.
   - Check values as well as shapes and dtypes. Include empty, single-row and NaN inputs where the code handles them.
   - For models, check that eval mode gives the same output twice, that no gradient leaks where none should, and that one training step changes the weights.
   - For data splits and scalers, check that nothing from the test data reaches training.
@@ -42,6 +45,8 @@ class TesterReport:
     """Tests that passed in some runs and failed in others, before repair."""
     suspected_bugs: tuple[str, ...]
     line_coverage: float
+    dropped: tuple[str, ...] = ()
+    """Tests that still failed after the repairs, each with why. A real bug could be the reason."""
 
 
 def extract_code(answer: str) -> str:
@@ -81,7 +86,7 @@ def repair_prompt(code: str, failures: list[str], flaky: list[str]) -> str:
     unstable = f"\n\nFlaky tests: {'; '.join(flaky)}" if flaky else ""
     problems = "\n---\n".join(failures)[:MAX_FAILURES]
     return f"""Some of these tests failed. Return the whole test file again, corrected.
-- Fix a test only when the test itself was wrong (wrong import, wrong use of the code, wrong arithmetic).
+- Fix a test only when the test itself was wrong (wrong import, wrong use of the code, wrong arithmetic). If an expected value was wrong, don't guess again: compute it inside the test with a short, separate version of the math.
 - If the code's real output looks like a bug, delete that test and add `# SUSPECTED BUG: <one sentence>` at the top. Never change an expectation just to match the output.
 - Delete any test that is flaky. Keep every passing test as it is.
 - Answer with exactly one ```python code block holding the whole file, and nothing else.{unstable}
@@ -94,6 +99,26 @@ Current file:
 {code}```"""  # noqa: E501
 
 
+def drop_tests(code: str, failing: Sequence[str]) -> str:
+    """The code without the tests pytest named, such as `tests.test_x::test_a[1-2]`."""
+    names = {test.split("::")[-1].split("[")[0] for test in failing}
+    lines = code.splitlines()
+    for node in ast.walk(ast.parse(code)):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name in names:
+            start = min([node.lineno, *(decorator.lineno for decorator in node.decorator_list)]) - 1
+            end = node.end_lineno or node.lineno
+            # A class can't be left empty, so a dropped method becomes `pass`.
+            rest = [f"{' ' * node.col_offset}pass"] if node.col_offset else [""]
+            lines = [*lines[:start], *rest, *[""] * (end - start - 1), *lines[end:]]
+    return re.sub(r"\n{4,}", "\n\n\n", "\n".join(lines)).strip() + "\n"
+
+
+def _reason(message: str) -> str:
+    """The first line pytest marks as the error."""
+    marked = (line[1:].strip() for line in message.splitlines() if line.startswith("E "))
+    return next(marked, message.strip().splitlines()[-1] if message.strip() else "no message")[:MAX_REASON]
+
+
 def _summary(broken: TestRun | None, failing: list[str], flaky: list[str]) -> str:
     return broken.problem.splitlines()[-1] if broken and broken.problem else f"{len(failing)} failing, {len(flaky)} flaky"
 
@@ -103,7 +128,8 @@ def write_tests(target: Target, file: str, ask: Ask) -> TesterReport:
     path = target.path / test_file
     code = extract_code(ask(first_prompt(target, file, test_file)))
     all_flaky: list[str] = []
-    for repairs in range(MAX_REPAIRS + 1):
+    dropped: tuple[str, ...] = ()
+    for attempt in range(MAX_REPAIRS + 2):  # the first draft, its repairs, then once more without what still fails
         path.write_text(code, encoding="utf8")
         runs = [run_tests(target.path, [test_file], target.python, timeout=TESTS_TIMEOUT) for _ in range(RUNS)]
         broken = next((run for run in runs if not run.ran), None)
@@ -116,9 +142,20 @@ def write_tests(target: Target, file: str, ask: Ask) -> TesterReport:
             if measured.line_coverage is None:
                 raise RuntimeError(f"the new tests never import {file}")
             return TesterReport(
-                test_file, runs[0].passed, repairs, tuple(all_flaky), suspected_bugs(code), measured.line_coverage
+                test_file,
+                runs[0].passed,
+                min(attempt, MAX_REPAIRS),
+                tuple(all_flaky),
+                suspected_bugs(code),
+                measured.line_coverage,
+                dropped,
             )
-        if repairs < MAX_REPAIRS:
+        if attempt < MAX_REPAIRS:
             problems = [broken.problem] if broken else list(dict.fromkeys(failures.values())) or ["no test passed"]
             code = extract_code(ask(repair_prompt(code, problems, flaky)))
+        elif broken or not any(run.passed for run in runs) or (left := drop_tests(code, list(failures))) == code:
+            break
+        else:
+            code = left
+            dropped = tuple(f"{test.split('::')[-1]}: {_reason(message)}" for test, message in failures.items())
     raise RuntimeError(f"tests still fail after {MAX_REPAIRS} repairs: {_summary(broken, failing, flaky)}")

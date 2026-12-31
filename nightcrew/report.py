@@ -47,6 +47,8 @@ class ItemResult:
     ml_before: int | None = None
     left_out: int = 0
     """Possible bugs that were never planted, because their code needs a package that isn't installed."""
+    dropped: tuple[str, ...] = ()
+    """First tests that still failed after the repairs, each with why."""
 
 
 @dataclass(frozen=True)
@@ -127,6 +129,7 @@ def format_markdown(name: str, results: Sequence[ItemResult], stopped: str | Non
     left_out = sum(result.left_out for result in results)
     problems = [f"- `{result.file}`: {_one_line(result.problem)}" for result in results if result.problem]
     bugs = [f"- `{result.file}`: {bug}" for result in results for bug in result.suspected_bugs]
+    dropped = [f"- `{result.file}`: {_one_line(test)}" for result in results for test in result.dropped]
     per_file = f" (${totals.cost / totals.tested:.2f} per tested file)" if totals.tested else ""
     return "\n".join(
         [
@@ -138,6 +141,7 @@ def format_markdown(name: str, results: Sequence[ItemResult], stopped: str | Non
             "",
             "## Needs your attention",
             *(["The model suspects these. Check each one by hand.", "", *bugs] if bugs else ["- No suspected bugs."]),
+            *(["", "These tests kept failing and were dropped. A real bug could be why.", "", *dropped] if dropped else []),
             "",
             "## Summary",
             f"- Files with new tests: {totals.tested} of {totals.files}",
@@ -234,12 +238,14 @@ def _event(line: str) -> str:
     return "<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in cells) + "</tr>"
 
 
-def _headline(files_done: int, bugs: int, problems: int) -> str:
+def _headline(files_done: int, bugs: int, problems: int, dropped: int) -> str:
     if not files_done:
         return "No files finished last night"
     if bugs:
         return f"{_plural(bugs, 'suspected bug')} {'needs' if bugs == 1 else 'need'} a look"
-    return f"{_plural(problems, 'problem')}, no suspected bugs" if problems else "A quiet night: nothing needs you"
+    if problems:
+        return f"{_plural(problems, 'problem')}, no suspected bugs"
+    return f"{_plural(dropped, 'dropped test')} to check" if dropped else "A quiet night: nothing needs you"
 
 
 def format_dashboard(
@@ -248,6 +254,7 @@ def format_dashboard(
     """One self-contained page. Everything from the night is escaped: file names and model text are not trusted."""
     totals = _totals(results)
     bugs = [f"<code>{escape(result.file)}</code><br>{escape(bug)}" for result in results for bug in result.suspected_bugs]
+    dropped = [f"<code>{escape(r.file)}</code><br>Dropped {escape(test)}" for r in results for test in r.dropped]
     problems = [f"The night {escape(stopped)}"] if stopped else []
     problems += [
         f'<code>{escape(r.file)}</code><br><span class="muted">{escape(r.problem)}</span>' for r in results if r.problem
@@ -268,10 +275,10 @@ def format_dashboard(
     shown = f", last {TIMELINE_ROWS} shown" if len(timeline) > TIMELINE_ROWS else ""
     return Template(files("nightcrew").joinpath("dashboard.html").read_text(encoding="utf8")).substitute(
         title=escape(title),
-        headline=escape(_headline(len(results), len(bugs), len(problems))),
+        headline=escape(_headline(len(results), len(bugs), len(problems), len(dropped))),
         audio=f'<audio controls preload="none" src="{VOICE_FILE}" aria-label="Spoken summary"></audio>' if voice else "",
         tiles="\n".join(tiles),
-        bugs=_panel(bugs, "No suspected bugs."),
+        bugs=_panel(bugs + dropped, "No suspected bugs."),
         problems=_panel(problems, "Nothing."),
         rows="".join(map(_row, results)) or '<tr><td colspan="7" class="muted">No files yet.</td></tr>',
         timeline_note=f"{_plural(len(timeline), 'event')}{shown}",

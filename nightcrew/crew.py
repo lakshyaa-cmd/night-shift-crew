@@ -102,7 +102,7 @@ class Crew:
         return max(MIN_MUTANT_TIMEOUT, (time.monotonic() - started) * 5)
 
     def _learn(self, file: str, tested: Output, ask: Ask) -> Output:
-        first = TesterReport(**{field.name: tested[field.name] for field in fields(TesterReport)})
+        first = _saved_tests(tested)
         report = learn(self._target, file, first, ask, self._options.mutants, self._timeout(first.test_file))
         if not report:
             return {"note": "too few bugs in this file to learn from"}
@@ -232,6 +232,11 @@ class Crew:
         return report
 
 
+def _saved_tests(saved: Output) -> TesterReport:
+    """The Tester's saved report. A night saved by an older version may lack the newer fields."""
+    return TesterReport(**{field.name: saved[field.name] for field in fields(TesterReport) if field.name in saved})
+
+
 def _result(item: int, rows: list[StageRow], cost: float) -> ItemResult:
     done = {row.stage: row.output or {} for row in rows if row.status == "done"}
     failed = next((row for row in reversed(rows) if row.stage not in done and row.status in ("failed", "stopped")), None)
@@ -247,6 +252,7 @@ def _result(item: int, rows: list[StageRow], cost: float) -> ItemResult:
         repairs=done.get("test", {}).get("repairs", 0),
         flaky=len(test.get("flaky", [])),
         suspected_bugs=tuple(test.get("suspected_bugs", [])),
+        dropped=tuple(test.get("dropped", [])),
         planted=planted.get("total", 0),
         planted_caught=planted.get("caught", 0),
         ml_planted=planted.get("ml_total", 0),
