@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, useInView, useScroll, useSpring } from "motion/react";
-import { useRef, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useRef, type CSSProperties, type ReactNode } from "react";
 
 /** Real totals: micrograd, tested on December 31, 2026. Which squares are red is only illustrative. */
 const FILES = [
@@ -44,6 +44,20 @@ const STEPS: { name: string; text: string; scene: ReactNode }[] = [
           </li>
         ))}
       </ol>
+    ),
+  },
+  {
+    name: "Learn goes over the misses",
+    text: "This step is newer than the run on this page, so the squares are from the benchmark. The model sees some bugs its tests missed, one function or class at a time, and writes more tests. They stay only if they catch more. The score uses bugs it was never shown.",
+    scene: (
+      <div className="scene-bugs">
+        {([["Before", 3, 0], ["After", 9, 1.4]] as const).map(([when, caught, start]) => (
+          <Fragment key={when}>
+            <div aria-hidden>{count(20).map((i) => <i key={i} className={i < caught ? "" : "missed"} style={after(start + i * 0.05)} />)}</div>
+            <p className="pop" style={after(start + 1)}>{when} lessons: {caught} of 20 hidden bugs caught in james_stein.py</p>
+          </Fragment>
+        ))}
+      </div>
     ),
   },
   {

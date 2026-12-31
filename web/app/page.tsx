@@ -4,12 +4,15 @@ import { Lab } from "@/components/Lab";
 import { Pipeline } from "@/components/Pipeline";
 import { REPO, Shell } from "@/components/Shell";
 import { TickField } from "@/components/TickField";
-import { day, plural, shortRepo } from "@/lib/format";
+import { readBenchmark, score } from "@/lib/benchmark";
+import { day, percent, plural, shortRepo } from "@/lib/format";
 import { readNights, sum } from "@/lib/nights";
 
 export default function Home() {
   const nights = readNights();
   const totals = sum(nights.filter((night) => night.kind === "Python and ML").flatMap((night) => night.files));
+  const benchmark = readBenchmark();
+  const learned = score(benchmark.files);
   return (
     <Shell theme="night">
       <section className="hero">
@@ -42,7 +45,7 @@ export default function Home() {
 
       <section className="morning">
         <div className="wrap center-head">
-          <h2>Five small jobs, one after another. <em>Then you wake up.</em></h2>
+          <h2>Six small jobs, one after another. <em>Then you wake up.</em></h2>
           <p>Pick a stage to see what it did on a real file.</p>
         </div>
         <div className="wrap"><Pipeline /></div>
@@ -52,6 +55,17 @@ export default function Home() {
         <div className="wrap frame">
           <div className="cell section-head"><span className="tag">Try it</span><h2 className="two-tone">ML bugs don’t crash. <span>One character changed here, and the shape is still right. Pick the test that notices.</span></h2></div>
           <div className="cell"><Lab only="axis" /><p className="more"><Link href="/lab">Try the other five bugs</Link></p></div>
+        </div>
+      </section>
+
+      <section className="night">
+        <div className="wrap frame grid-2">
+          <div className="cell story"><h2>It learns from <em>the bugs it missed</em></h2></div>
+          <div className="cell story">
+            <p>The crew shows the model some of the bugs its tests missed, then scores the new tests on bugs it was never shown.</p>
+            <p>On {benchmark.files.length} files from repos it wasn’t tuned on, tests went from catching {percent(learned.before, learned.planted)}% of those hidden bugs to {percent(Math.min(...learned.after), learned.planted)}% in one run and {percent(Math.max(...learned.after), learned.planted)}% in another.</p>
+            <p><Link href="/benchmark">See the benchmark</Link></p>
+          </div>
         </div>
       </section>
 

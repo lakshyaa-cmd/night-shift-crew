@@ -89,3 +89,5 @@ th, td { text-align: left; font-weight: inherit; vertical-align: top; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
 @media (max-width: 760px) { .top { grid-template-columns: auto 1fr; } .brand span, .github { display: none; } .top nav { justify-content: end; } .top nav, .foot nav { font-size: 0.8125rem; } .top nav a[aria-current]::before { display: none; } .top nav a[aria-current] { text-decoration: underline; } }
+/* Four links on a narrow phone. */
+@media (max-width: 420px) { .top nav, .foot nav { font-size: 0.75rem; letter-spacing: -0.02em; } .top nav { gap: 0.6rem; } }

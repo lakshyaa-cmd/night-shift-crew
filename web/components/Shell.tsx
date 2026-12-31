@@ -7,6 +7,7 @@ const PAGES = [
   ["/how-it-works", "How it works"],
   ["/lab", "Bug lab"],
   ["/nights", "Nights"],
+  ["/benchmark", "Benchmark"],
 ] as const;
 
 export function Moon({ size = 24 }: { size?: number }) {

@@ -3,7 +3,7 @@ import { CrashDemo } from "@/components/CrashDemo";
 import { PageHead, REPO, Shell } from "@/components/Shell";
 import { Walkthrough } from "@/components/Walkthrough";
 
-export const metadata: Metadata = { title: "How it works", description: "Follow one file through a night: scout, test, sabotage, time machine, report." };
+export const metadata: Metadata = { title: "How it works", description: "Follow one file through a night: scout, test, learn, sabotage, time machine, report." };
 
 const CHOICES = [
   ["Bugs are planted in the syntax tree", "Python’s own ast module changes one node at a time, so every planted bug is valid code that runs."],

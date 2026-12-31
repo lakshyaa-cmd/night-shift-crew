@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readBenchmark, score } from "./benchmark.ts";
 import { BUGS, catches } from "./bugs.ts";
 import { parseEvent, parseResult, readNights, sum } from "./nights.ts";
 
@@ -50,4 +51,14 @@ test("a correction in the saved report reaches the page", () => {
   const night = readNights().find((one) => one.id.endsWith("karpathy-micrograd"))!;
   assert.match(night.correction!, /^engine\.py was rescored .* 17 of 20\.$/);
   assert.equal(readNights().find((one) => one.id === "2026-12-29")!.correction, null);
+});
+
+test("the benchmark adds up, and files without tests are counted but not scored", () => {
+  const done = { repo: "a/b", commit: "c", file: "x.py", planted: 20, before: 3, after: [9, 10], mlPlanted: 8, mlBefore: 1, mlAfter: [4, 4] };
+  const failed = { ...done, file: "y.py", planted: 0, before: null, after: [], mlPlanted: 0, mlBefore: null, mlAfter: [] };
+  assert.deepEqual(score([done, done, failed]), { files: 3, tested: 2, better: 2, worse: 0, planted: 40, before: 6, after: [18, 20], mlPlanted: 16, mlBefore: 2, mlAfter: [8, 8] });
+  for (const file of readBenchmark().files) {
+    assert.equal(file.after.length, file.before === null ? 0 : 2);
+    assert.ok(file.after.every((caught) => caught <= file.planted));
+  }
 });
