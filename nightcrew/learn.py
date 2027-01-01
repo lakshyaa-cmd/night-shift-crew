@@ -5,6 +5,7 @@ from the hidden half, so a better score means better tests and not a memorised a
 """
 
 import ast
+import builtins
 import json
 import re
 from collections.abc import Iterator, Sequence
@@ -12,10 +13,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from nightcrew.mutants import Mutant, find_mutants, pick
-from nightcrew.repo import Target
+from nightcrew.repo import Target, module_name
 from nightcrew.runner import run_command, run_tests
 from nightcrew.saboteur import SabotageReport, sabotage
 from nightcrew.tester import (
+    MAX_FAILURES,
     MAX_SOURCE,
     RULES,
     RUNS,
@@ -31,6 +33,8 @@ from nightcrew.tester import (
 MIN_BUGS = 12
 """Files with fewer bugs are not split: half of them would say too little."""
 MAX_LESSONS = 3
+MAX_TRIES = 2
+"""Tries per lesson. The second is told what went wrong in the first, and covers only the bugs still missed."""
 MAX_PART = 80
 """A class with more lines than this is taught one method at a time."""
 FIND_TIMEOUT = 60.0
@@ -164,7 +168,54 @@ def add_tests(code: str, extra: str) -> str:
     return f"{code.rstrip()}\n\n\n{_renamed(code, extra).strip()}\n"
 
 
-def _prompt(file: str, source: str, code: str, part: Part, missed: Sequence[Mutant], missing: Sequence[int]) -> str:
+def _sources(source: str, module: str) -> dict[str, str]:
+    """How a test can import each name the file defines or imports at its top level."""
+    found: dict[str, str] = {}
+    for node in ast.parse(source).body:
+        if isinstance(node, Function | ast.ClassDef):
+            found[node.name] = f"from {module} import {node.name}"
+        elif isinstance(node, ast.Import | ast.ImportFrom):
+            for alias in node.names:
+                name = alias.asname or alias.name.split(".")[0]
+                relative = isinstance(node, ast.ImportFrom) and node.level
+                one = ast.Import([alias]) if isinstance(node, ast.Import) else ast.ImportFrom(node.module, [alias], 0)
+                found[name] = f"from {module} import {name}" if relative else ast.unparse(one)
+    return found
+
+
+def add_imports(extra: str, code: str, source: str, module: str) -> str:
+    """`extra` with imports for names it uses but nothing defines, when the file under test has them."""
+    try:
+        nodes = [*ast.walk(ast.parse(extra)), *ast.parse(code).body]
+    except SyntaxError:  # pytest reports it, and the model gets one chance to repair it
+        return extra
+    known = set(dir(builtins))
+    for node in nodes:
+        if isinstance(node, Function | ast.ClassDef):
+            known.add(node.name)
+        elif isinstance(node, ast.Import | ast.ImportFrom):
+            known |= {alias.asname or alias.name.split(".")[0] for alias in node.names}
+        elif isinstance(node, ast.arg):
+            known.add(node.arg)
+        elif isinstance(node, ast.Assign):
+            known |= {child.id for target in node.targets for child in ast.walk(target) if isinstance(child, ast.Name)}
+    used = {node.id for node in nodes if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
+    stored = {node.id for node in nodes if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)}
+    have = _sources(source, module)
+    lines = [have[name] for name in sorted(used - stored - known) if name in have]
+    return "\n".join([*lines, "", "", extra]) if lines else extra
+
+
+def _prompt(
+    file: str,
+    module: str,
+    source: str,
+    code: str,
+    part: Part,
+    missed: Sequence[Mutant],
+    missing: Sequence[int],
+    feedback: str,
+) -> str:
     lines = source.splitlines()
     bugs = "\n".join(
         f"- line {bug.line}: `{lines[bug.line - 1].strip()}` with {bug.description} "
@@ -173,7 +224,7 @@ def _prompt(file: str, source: str, code: str, part: Part, missed: Sequence[Muta
     )
     never = _ranges([line for line in missing if part.start <= line <= part.end])
     return f"""Your tests for {file} pass, but they are weak on `{part.name}`: small bugs planted in it went unnoticed.
-Write more tests for `{part.name}` only. They are added to the end of your current test file, so return just the new tests, with any imports they need. Don't repeat the tests you have.
+Write more tests for `{part.name}` only. They are added to the end of your current test file, so return just the new tests, with every import they use, even ones {file} has. Import the module under test as `{module}`. Don't repeat the tests you have.
 - Other bugs of the same kinds are planted elsewhere in `{part.name}`, so test all of it, not just these lines.
 - First reach the lines your tests never run, with the arguments and types that lead there. Then check exact results at the edges: both sides of each comparison, empty and single inputs, every branch.
 - Write several small tests, one behaviour each. A test that fails is thrown away, so don't risk one big test.
@@ -184,7 +235,7 @@ Bugs your tests missed:
 {bugs}
 
 Lines your tests never run: {never or "none"}
-
+{feedback}
 The code to test, `{part.name}`, from line {part.start}:
 ```python
 {chr(10).join(lines[part.start - 1 : part.end])}
@@ -200,28 +251,51 @@ Your current tests:
 {code}```"""  # noqa: E501
 
 
-def _settle(target: Target, test_file: str, code: str, extra: str, ask: Ask) -> str | None:
-    """The tests with `extra` added, once all pass three runs in a row. Failing new tests get one repair, then go."""
+@dataclass(frozen=True)
+class Settled:
+    code: str | None
+    """The whole test file with the new tests added, or None when they can't be used."""
+    extra: str
+    """The new tests, as last run."""
+    problems: tuple[str, ...]
+    """Why the new tests, or some of them, were thrown away."""
+
+
+def _settle(target: Target, file: str, test_file: str, code: str, extra: str, ask: Ask) -> Settled:
+    """Adds `extra` to the tests, once all pass three runs in a row. Failing new tests get one repair, then go."""
+    source, module = (target.path / file).read_text(encoding="utf8", errors="replace"), module_name(target.path, file)
     repaired = False
+    dropped: tuple[str, ...] = ()
     while True:
-        extra = _renamed(code, extra)
+        extra = _renamed(code, add_imports(extra, code, source, module))
         both = add_tests(code, extra)
         Path(target.path, test_file).write_text(both, encoding="utf8")
         runs = [run_tests(target.path, [test_file], target.python, timeout=TESTS_TIMEOUT) for _ in range(RUNS)]
         broken = next((run for run in runs if not run.ran), None)
         failing = {test: message for run in runs for test, message in run.failed.items()}
         if not broken and not failing:
-            return both
+            return Settled(both, extra, dropped)
+        problems = (broken.problem,) if broken else tuple(failing.values())
         if not repaired:
-            problems = [broken.problem] if broken else list(failing.values())
-            repaired, extra = True, extract_code(ask(repair_prompt(extra, problems, [])))
+            repaired, extra = True, extract_code(ask(repair_prompt(extra, list(problems), [])))
             continue
-        if broken:
-            return None
-        left = drop_tests(extra, list(failing))
-        if left == extra:  # the new code broke a test that was there before
-            return None
-        extra = left
+        left = extra if broken else drop_tests(extra, list(failing))
+        if left == extra:  # they can't run, or they broke a test that was there before
+            return Settled(None, extra, problems)
+        extra, dropped = left, (*dropped, *problems)
+
+
+def _feedback(last: Settled, kept: bool) -> str:
+    """What the next try is told about this one."""
+    thrown = "\n---\n".join(last.problems)[:MAX_FAILURES]
+    failed = f"\nThese errors got tests thrown away. Don't repeat the mistake:\n{thrown}\n" if thrown else ""
+    if kept:
+        return failed
+    return f"""
+Your last try was rejected because it caught none of the bugs above. Take a different approach: work out an input for which each bug changes the result, and check that result.
+```python
+{last.extra}```
+{failed}"""  # noqa: E501
 
 
 def learn(target: Target, file: str, first: TesterReport, ask: Ask, count: int, timeout: float) -> LearnReport | None:
@@ -229,6 +303,7 @@ def learn(target: Target, file: str, first: TesterReport, ask: Ask, count: int, 
     path, test_path = target.path / file, target.path / first.test_file
     original = path.read_bytes()
     source = original.decode("utf8", errors="replace")
+    module = module_name(target.path, file)
     practice, hidden = split(reachable_bugs(original, target)[0])
     if not practice:
         return None
@@ -237,27 +312,47 @@ def learn(target: Target, file: str, first: TesterReport, ask: Ask, count: int, 
         report = sabotage(target.path, file, [first.test_file], target.python, mutants, timeout)
         return [bug for bug, result in zip(mutants, report.mutants, strict=True) if result.outcome == "survived"]
 
+    def never_run() -> tuple[int, ...]:
+        # shortcut: coverage names only a long statement's first line, map lines to statements if this undercounts
+        return run_tests(target.path, [first.test_file], target.python, cover=file, timeout=TESTS_TIMEOUT).missing_lines
+
+    def teach(part: Part, bugs: list[Mutant], code: str) -> tuple[str, list[Mutant]]:
+        """The tests after this lesson, and the bugs they still miss."""
+        feedback = ""
+        for _ in range(MAX_TRIES):
+            try:
+                answer = ask(_prompt(file, module, source, code, part, bugs, never_run(), feedback))
+                new = _settle(target, file, first.test_file, code, extract_code(answer), ask)
+            except RuntimeError as error:  # the tests so far are still good
+                print(f"learn: {file}: the lesson on {part.name} failed: {error}", flush=True)
+                test_path.write_text(code, encoding="utf8")
+                break
+            still = survivors(bugs) if new.code else bugs
+            better = len(still) < len(bugs)
+            if new.code and better:
+                code, bugs = new.code, still
+            test_path.write_text(code, encoding="utf8")
+            if not bugs:
+                break
+            feedback = _feedback(new, better)
+        return code, bugs
+
     before = sabotage(target.path, file, [first.test_file], target.python, pick(hidden, count), timeout)
     drill = pick(practice, count * 2)  # practice bugs are spread over several lessons, so each needs enough
     missed = first_missed = survivors(drill)
-    # shortcut: coverage names only the first line of a long statement, map lines to statements if this undercounts
-    missing = run_tests(target.path, [first.test_file], target.python, cover=file, timeout=TESTS_TIMEOUT).missing_lines
+    missing = never_run()
     code = test_path.read_text(encoding="utf8")
     found = [(part, [bug for bug in missed if part.start <= bug.line <= part.end]) for part in _parts(original)]
-    lessons = sorted((entry for entry in found if entry[1]), key=lambda entry: -len(entry[1]))[:MAX_LESSONS]
-    kept = 0
-    for part, bugs in lessons:
-        try:
-            answer = extract_code(ask(_prompt(file, source, code, part, bugs, missing)))
-            better = _settle(target, first.test_file, code, answer, ask)
-        except RuntimeError as error:  # the tests so far are still good
-            print(f"learn: {file}: the lesson on {part.name} failed: {error}", flush=True)
-            better = None
-        still = survivors(bugs) if better else bugs
-        if better and len(still) < len(bugs):
-            code, kept = better, kept + 1
-            missed = [bug for bug in missed if bug not in bugs or bug in still]
-        test_path.write_text(code, encoding="utf8")
+    lessons = kept = 0
+    for part, bugs in sorted((entry for entry in found if entry[1]), key=lambda entry: -len(entry[1])):
+        if lessons == MAX_LESSONS:
+            break
+        # An earlier lesson's tests may catch some of these by now, and this lesson must not get the credit.
+        left = still = survivors(bugs) if kept else bugs
+        if left:
+            code, still = teach(part, left, code)
+            lessons, kept = lessons + 1, kept + (len(still) < len(left))
+        missed = [bug for bug in missed if bug not in bugs or bug in still]
     tests = None
     if kept:
         run = run_tests(target.path, [first.test_file], target.python, cover=file, timeout=TESTS_TIMEOUT)
@@ -270,7 +365,7 @@ def learn(target: Target, file: str, first: TesterReport, ask: Ask, count: int, 
         len(drill) - len(first_missed),
         len(drill) - len(missed),
         sum(bug.line in missing for bug in first_missed),
-        len(lessons),
+        lessons,
         kept,
         tests,
     )

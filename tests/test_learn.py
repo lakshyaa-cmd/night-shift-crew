@@ -4,7 +4,7 @@ import pytest
 from conftest import commit
 from test_crew import base, crew, results
 
-from nightcrew.learn import MIN_BUGS, add_tests, drop_tests, learn, split, unreachable
+from nightcrew.learn import MAX_TRIES, MIN_BUGS, add_imports, add_tests, drop_tests, learn, split, unreachable
 from nightcrew.mutants import find_mutants
 from nightcrew.repo import Target
 from nightcrew.tester import write_tests
@@ -144,10 +144,86 @@ def test_a_failing_new_test_gets_one_repair_before_it_is_dropped(scores: Target)
     assert "== 7" not in (scores.path / first.test_file).read_text()
 
 
+def test_a_rejected_lesson_is_tried_again_with_what_went_wrong(scores: Target) -> None:
+    first = write_tests(scores, "scores.py", lambda prompt: WEAK)
+    prompts: list[str] = []
+    useless = "```python\ndef test_useless():\n    assert True\n\n\ndef test_wrong():\n    assert 5 == 6\n```"
+
+    def ask(prompt: str) -> str:
+        prompts.append(prompt)
+        return STRONG if "Your last try" in prompt else useless
+
+    report = learn(scores, "scores.py", first, ask, 20, 30)
+
+    assert report and report.lessons_kept == 1
+    second = next(prompt for prompt in prompts if "Your last try" in prompt)
+    assert "test_useless" in second and "assert 5 == 6" in second
+    assert "test_useless" not in (scores.path / first.test_file).read_text()
+
+
+def test_a_kept_lesson_is_repeated_only_for_the_bugs_it_still_misses(scores: Target) -> None:
+    first = write_tests(scores, "scores.py", lambda prompt: WEAK)
+    partial = "```python\nfrom scores import clip\n\n\ndef test_low():\n    assert clip(1, 2, 8) == 2\n```"
+    told: list[str] = []
+
+    def ask(prompt: str) -> str:
+        if "weak on `clip`" not in prompt:
+            return WEAK
+        told.append(prompt.split("Bugs your tests missed:")[1].split("Lines your")[0])
+        return partial if len(told) == 1 else STRONG
+
+    report = learn(scores, "scores.py", first, ask, 20, 30)
+
+    assert report and report.lessons_kept == 1
+    assert len(told) == 2 and told[1].count("- line ") < told[0].count("- line ")
+    kept = (scores.path / first.test_file).read_text()
+    assert "test_low" in kept and "test_all" in kept
+
+
+def test_a_lesson_that_never_helps_stops_after_the_last_try(scores: Target) -> None:
+    first = write_tests(scores, "scores.py", lambda prompt: WEAK)
+    prompts: list[str] = []
+    report = learn(scores, "scores.py", first, lambda prompt: prompts.append(prompt) or WEAK, 20, 30)  # type: ignore[func-returns-value]
+    assert report and report.lessons_kept == 0
+    assert len(prompts) == report.lessons * MAX_TRIES
+
+
 def test_added_tests_never_replace_one_with_the_same_name() -> None:
     old = "def test_a():\n    assert 1\n"
     assert add_tests(old, "def test_a():\n    assert 2\n").count("def test_a") == 2
     assert "def test_a_2()" in add_tests(old, "def test_a():\n    assert 2\n")
+
+
+def test_adds_imports_the_new_tests_forgot_when_the_source_has_them() -> None:
+    source = "import numpy as np\nfrom sklearn.svm import SVC, NuSVC\nfrom .base import Base\n\n\ndef fit():\n    pass\n"
+    code = "import os\n"
+    extra = "def test_a(tmp_path):\n    made = np.ones(2)\n    assert SVC, Base\n"
+    extra += "    assert fit, os\n    assert len(made) and unknown\n"
+    fixed = add_imports(extra, code, source, "pkg.mod")
+    assert fixed.splitlines()[:4] == [
+        "from pkg.mod import Base",
+        "from sklearn.svm import SVC",
+        "from pkg.mod import fit",
+        "import numpy as np",
+    ]
+    assert fixed.endswith(extra)
+    assert add_imports(fixed, code, source, "pkg.mod") == fixed
+    assert add_imports("def broken(:\n", code, source, "pkg.mod") == "def broken(:\n"
+
+
+def test_a_lesson_that_forgot_an_import_needs_no_repair(scores: Target) -> None:
+    first = write_tests(scores, "scores.py", lambda prompt: WEAK)
+    prompts: list[str] = []
+    forgot = STRONG.replace("from scores import change, clip, level, total\n", "")
+
+    def ask(prompt: str) -> str:
+        prompts.append(prompt)
+        return forgot
+
+    report = learn(scores, "scores.py", first, ask, 20, 30)
+    assert report and report.lessons_kept == 1
+    assert "`scores`" in prompts[0]
+    assert not any("Some of these tests failed" in prompt for prompt in prompts)
 
 
 def test_drops_only_the_named_tests() -> None:
