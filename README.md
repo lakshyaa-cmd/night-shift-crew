@@ -34,10 +34,12 @@ The **Learn** step shows the model some of the bugs its tests missed and asks fo
 
 | | Before | After, first run | After, second run |
 |---|---|---|---|
-| Hidden bugs caught | 235/547 (43%) | 290/547 (53%) | 282/547 (52%) |
-| Of those, ML bugs | 66/158 (42%) | 87/158 (55%) | 87/158 (55%) |
+| Hidden bugs caught | 227/547 (41%) | 279/547 (51%) | 271/547 (50%) |
+| Of those, ML bugs | 60/158 (38%) | 79/158 (50%) | 80/158 (51%) |
 
-19 files improved, 10 stayed the same, and two never got working tests, so they have no score. Tests still miss almost half of the bugs. Files were picked by a rule before any score was known: up to four per repo, those with the most possible ML bugs that can be imported and are small enough to send whole. Some planted bugs don't change what the code does, so 100% isn't possible. On micrograd and einops, where the step was tuned, one run went from 36 to 53 of 82, which is why those don't count here. Every file is in [benchmark/results.json](benchmark/results.json). These scores are from before lessons got a second try.
+These scores leave out tests that copied their math from the code they test. Such a test catches a bug planted later, but it would pass even if the code were already wrong. They were found in four files after the first results, and with them the scores were 43%, 53% and 52%. The crew now rejects them.
+
+19 files improved, 10 stayed the same, and two never got working tests, so they have no score. Tests still miss about half of the bugs. Files were picked by a rule before any score was known: up to four per repo, those with the most possible ML bugs that can be imported and are small enough to send whole. Some planted bugs don't change what the code does, so 100% isn't possible. On micrograd and einops, where the step was tuned, one run went from 36 to 53 of 82, which is why those don't count here. Every file is in [benchmark/results.json](benchmark/results.json). These scores are from before lessons got a second try and better example tests.
 
 ## How it works
 ```mermaid
@@ -52,7 +54,7 @@ flowchart LR
 ```
 
 1. **Scout** runs the repo's own tests once with `coverage` and picks the file with the most untested lines. It skips files that can't be imported here, such as those for an optional package.
-2. **Tester** gives the model the file and one of the repo's tests as a style example, with rules for ML code: fixed seeds, tolerances, tiny CPU-only data, arrays whose sides differ so a wrong axis shows. It runs the answer three times and sends failures back for repair, twice at most. Tests that still fail are dropped and listed in the report, and the rest are kept only if they all pass three runs in a row. If the code itself looks wrong, the model must report a suspected bug instead of locking the wrong output in.
+2. **Tester** gives the model the file and the repo's own test that best shows how to call it, with rules for ML code: fixed seeds, tolerances, tiny CPU-only data, arrays whose sides differ so a wrong axis shows. It runs the answer three times and sends failures back for repair, twice at most. A test that copies its math from the code is sent back too, because it would pass even if that code were wrong. Tests that still fail or copy are dropped and listed in the report, and the rest are kept only if they all pass three runs in a row. If the code itself looks wrong, the model must report a suspected bug instead of locking the wrong output in.
 3. **Learn** splits the file's possible bugs into two halves that never share a line. It plants bugs from the practice half and gives the Tester up to three short lessons, each on one function, small class or method whose bugs its tests missed. If a new test forgets an import that the file itself has, the crew adds it. New tests are added to the old ones only if they pass three runs in a row and catch more practice bugs; one that fails gets a single repair, then is dropped. If bugs are still missed, the lesson gets a second try that covers only those bugs and is told what went wrong. Files with fewer than 12 possible bugs skip this step, and code for a package that isn't installed is never used for bugs.
 4. **Saboteur** plants one bug at a time, using Python's `ast`, and checks whether a test fails. After a split it uses only the hidden half, which the Tester was never shown, and the report gives the score before and after learning on those same bugs.
 5. **Bug Time Machine** runs the new tests just before and just after each past bug fix to the file. A bug counts as caught only if a test fails before the fix and passes on it.

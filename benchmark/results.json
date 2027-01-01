@@ -25,16 +25,16 @@
    "commit": "6252ba8d863ee5b198ad7664bda769e43dcb1c8b",
    "file": "sklego/feature_selection/mrmr.py",
    "planted": 20,
-   "before": 18,
+   "before": 10,
    "after": [
-    18,
-    18
+    10,
+    10
    ],
    "mlPlanted": 7,
-   "mlBefore": 7,
+   "mlBefore": 1,
    "mlAfter": [
-    7,
-    7
+    1,
+    1
    ]
   },
   {
@@ -147,13 +147,13 @@
    "before": 3,
    "after": [
     9,
-    10
+    7
    ],
    "mlPlanted": 8,
    "mlBefore": 1,
    "mlAfter": [
     4,
-    4
+    3
    ]
   },
   {
@@ -214,13 +214,13 @@
    "planted": 20,
    "before": 6,
    "after": [
-    11,
+    8,
     11
    ],
    "mlPlanted": 9,
    "mlBefore": 3,
    "mlAfter": [
-    5,
+    3,
     5
    ]
   },
