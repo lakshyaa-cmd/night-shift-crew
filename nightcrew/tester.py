@@ -2,18 +2,19 @@
 
 import ast
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
-from nightcrew.repo import TEST_PREFIX, Target, is_test, module_name, new_test_path
+from nightcrew.copied import copied_math
+from nightcrew.example import example_prompt
+from nightcrew.repo import Target, module_name, new_test_path
 from nightcrew.runner import TestRun, run_tests
 
 RUNS = 3
 MAX_REPAIRS = 2
 TESTS_TIMEOUT = 180.0
 MAX_SOURCE = 24_000
-MAX_EXAMPLE = 4_000
 MAX_FAILURES = 8_000
 MAX_REASON = 200
 
@@ -62,23 +63,12 @@ def suspected_bugs(code: str) -> tuple[str, ...]:
     return tuple(match.strip() for match in re.findall(r"#\s*SUSPECTED BUG:\s*(.+)", code))
 
 
-def _example(target: Target, file: str) -> tuple[str, str] | None:
-    """A test from the repo to copy the style of: the one named after this file, or else the first."""
-    stem = PurePosixPath(file).stem
-    folder = Path(target.path, target.tests_dir)
-    found = sorted(path for path in folder.glob("*.py") if is_test(path.name) and not path.name.startswith(TEST_PREFIX))
-    best = next((path for path in found if path.stem in (f"test_{stem}", f"{stem}_test")), found[0] if found else None)
-    return (best.name, best.read_text(encoding="utf8", errors="replace")[:MAX_EXAMPLE]) if best else None
-
-
 def first_prompt(target: Target, file: str, test_file: str) -> str:
     source = Path(target.path, file).read_text(encoding="utf8", errors="replace")[:MAX_SOURCE]
-    example = _example(target, file)
-    style = f"\n\nAn existing test in this repo, for style ({example[0]}):\n```python\n{example[1]}\n```" if example else ""
     return (
         f"Write a pytest test file for {file}. It will be saved as {test_file}.\n"
         f"Import the module under test as `{module_name(target.path, file)}`.\n{RULES}\n\n"
-        f"Source of {file}:\n```python\n{source}\n```{style}"
+        f"Source of {file}:\n```python\n{source}\n```{example_prompt(target, file)}"
     )
 
 
@@ -119,13 +109,16 @@ def _reason(message: str) -> str:
     return next(marked, message.strip().splitlines()[-1] if message.strip() else "no message")[:MAX_REASON]
 
 
-def _summary(broken: TestRun | None, failing: list[str], flaky: list[str]) -> str:
-    return broken.problem.splitlines()[-1] if broken and broken.problem else f"{len(failing)} failing, {len(flaky)} flaky"
+def _summary(broken: TestRun | None, failing: list[str], flaky: list[str], copied: Mapping[str, str]) -> str:
+    if broken and broken.problem:
+        return broken.problem.splitlines()[-1]
+    return f"{len(failing)} failing, {len(flaky)} flaky, {len(copied)} copying the code's math"
 
 
 def write_tests(target: Target, file: str, ask: Ask) -> TesterReport:
     test_file = new_test_path(target, file)
     path = target.path / test_file
+    source = Path(target.path, file).read_text(encoding="utf8", errors="replace")
     code = extract_code(ask(first_prompt(target, file, test_file)))
     all_flaky: list[str] = []
     dropped: tuple[str, ...] = ()
@@ -137,7 +130,8 @@ def write_tests(target: Target, file: str, ask: Ask) -> TesterReport:
         failing = [test for test in failures if all(test in run.failed for run in runs)]
         flaky = [test for test in failures if test not in failing]
         all_flaky += [test for test in flaky if test not in all_flaky]
-        if not broken and not failures and runs[0].passed:
+        copied = copied_math(code, source)
+        if not broken and not failures and not copied and runs[0].passed:
             measured = run_tests(target.path, [test_file], target.python, cover=file, timeout=TESTS_TIMEOUT)
             if measured.line_coverage is None:
                 raise RuntimeError(f"the new tests never import {file}")
@@ -151,11 +145,13 @@ def write_tests(target: Target, file: str, ask: Ask) -> TesterReport:
                 dropped,
             )
         if attempt < MAX_REPAIRS:
-            problems = [broken.problem] if broken else list(dict.fromkeys(failures.values())) or ["no test passed"]
+            problems = (
+                [broken.problem] if broken else list(dict.fromkeys((failures | copied).values())) or ["no test passed"]
+            )
             code = extract_code(ask(repair_prompt(code, problems, flaky)))
-        elif broken or not any(run.passed for run in runs) or (left := drop_tests(code, list(failures))) == code:
+        elif broken or not any(run.passed for run in runs) or (left := drop_tests(code, list(failures | copied))) == code:
             break
         else:
             code = left
-            dropped = tuple(f"{test.split('::')[-1]}: {_reason(message)}" for test, message in failures.items())
-    raise RuntimeError(f"tests still fail after {MAX_REPAIRS} repairs: {_summary(broken, failing, flaky)}")
+            dropped = tuple(f"{test.split('::')[-1]}: {_reason(message)}" for test, message in (failures | copied).items())
+    raise RuntimeError(f"tests still fail after {MAX_REPAIRS} repairs: {_summary(broken, failing, flaky, copied)}")

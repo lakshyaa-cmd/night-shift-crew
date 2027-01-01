@@ -141,7 +141,16 @@ def format_markdown(name: str, results: Sequence[ItemResult], stopped: str | Non
             "",
             "## Needs your attention",
             *(["The model suspects these. Check each one by hand.", "", *bugs] if bugs else ["- No suspected bugs."]),
-            *(["", "These tests kept failing and were dropped. A real bug could be why.", "", *dropped] if dropped else []),
+            *(
+                [
+                    "",
+                    "Dropped for failing or copying the code's math. A failure could be a real bug.",
+                    "",
+                    *dropped,
+                ]
+                if dropped
+                else []
+            ),
             "",
             "## Summary",
             f"- Files with new tests: {totals.tested} of {totals.files}",

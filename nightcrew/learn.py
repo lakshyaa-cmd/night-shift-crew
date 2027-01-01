@@ -12,6 +12,8 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from nightcrew.copied import copied_math
+from nightcrew.example import example_prompt
 from nightcrew.mutants import Mutant, find_mutants, pick
 from nightcrew.repo import Target, module_name
 from nightcrew.runner import run_command, run_tests
@@ -215,6 +217,7 @@ def _prompt(
     missed: Sequence[Mutant],
     missing: Sequence[int],
     feedback: str,
+    example: str,
 ) -> str:
     lines = source.splitlines()
     bugs = "\n".join(
@@ -244,7 +247,7 @@ The code to test, `{part.name}`, from line {part.start}:
 The whole of {file}:
 ```python
 {source[:MAX_SOURCE]}
-```
+```{example}
 
 Your current tests:
 ```python
@@ -272,7 +275,7 @@ def _settle(target: Target, file: str, test_file: str, code: str, extra: str, as
         Path(target.path, test_file).write_text(both, encoding="utf8")
         runs = [run_tests(target.path, [test_file], target.python, timeout=TESTS_TIMEOUT) for _ in range(RUNS)]
         broken = next((run for run in runs if not run.ran), None)
-        failing = {test: message for run in runs for test, message in run.failed.items()}
+        failing = {test: message for run in runs for test, message in run.failed.items()} | copied_math(extra, source)
         if not broken and not failing:
             return Settled(both, extra, dropped)
         problems = (broken.problem,) if broken else tuple(failing.values())
@@ -303,7 +306,7 @@ def learn(target: Target, file: str, first: TesterReport, ask: Ask, count: int, 
     path, test_path = target.path / file, target.path / first.test_file
     original = path.read_bytes()
     source = original.decode("utf8", errors="replace")
-    module = module_name(target.path, file)
+    module, example = module_name(target.path, file), example_prompt(target, file)
     practice, hidden = split(reachable_bugs(original, target)[0])
     if not practice:
         return None
@@ -321,7 +324,7 @@ def learn(target: Target, file: str, first: TesterReport, ask: Ask, count: int, 
         feedback = ""
         for _ in range(MAX_TRIES):
             try:
-                answer = ask(_prompt(file, module, source, code, part, bugs, never_run(), feedback))
+                answer = ask(_prompt(file, module, source, code, part, bugs, never_run(), feedback, example))
                 new = _settle(target, file, first.test_file, code, extract_code(answer), ask)
             except RuntimeError as error:  # the tests so far are still good
                 print(f"learn: {file}: the lesson on {part.name} failed: {error}", flush=True)

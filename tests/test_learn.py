@@ -222,7 +222,7 @@ def test_a_lesson_that_forgot_an_import_needs_no_repair(scores: Target) -> None:
 
     report = learn(scores, "scores.py", first, ask, 20, 30)
     assert report and report.lessons_kept == 1
-    assert "`scores`" in prompts[0]
+    assert "`scores`" in prompts[0] and "From an existing test in this repo" in prompts[0]
     assert not any("Some of these tests failed" in prompt for prompt in prompts)
 
 
