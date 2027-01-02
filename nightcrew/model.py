@@ -14,12 +14,15 @@ from nightcrew.errors import ModelUnavailable, StopNight
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 # USD per million tokens (input, output), from ai.google.dev/gemini-api/docs/pricing on 2026-12-31.
-PRICES = {DEFAULT_MODEL: (0.30, 2.50)}
-# Room for a whole test file, thinking included. An answer that is cut off gets one more try with twice as much.
-OUTPUT_TOKENS = 16_384
+PRICES = {DEFAULT_MODEL: (0.30, 2.50), "gemini-helium": (1.50, 7.50)}
+# The most each model offers, then less for a second try: a model can think until no room is left for the answer.
+# Flash-Lite hardly thinks unless asked to. A model not listed keeps its own default.
+THINKING = {DEFAULT_MODEL: ("high", "medium"), "gemini-helium": ("xhigh", "high")}
+# The most these models allow, thinking included.
+OUTPUT_TOKENS = 65_536
 RETRY_SECONDS = (10, 30, 60, 120)
 TRANSIENT = {408, 429, 500, 502, 503, 504}
-CALL_TIMEOUT = 300
+CALL_TIMEOUT = 900
 
 Send = Callable[[str, dict[str, Any]], dict[str, Any]]
 
@@ -53,6 +56,7 @@ class Gemini:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        self._levels = THINKING.get(model, (None, None))
         self._price, self._send, self._spent, self._charge = price, send, spent, charge
         self._budget, self._sleep = budget, sleep
 
@@ -73,15 +77,16 @@ class Gemini:
             self._sleep(wait)
         raise AssertionError("unreachable")
 
-    def _call(self, prompt: str, output_tokens: int) -> tuple[str, bool]:
+    def _call(self, prompt: str, level: str | None) -> tuple[str, bool]:
         """The answer, and whether it was cut off."""
         # At least one byte per token, so this is the most the call can cost.
-        if self._spent() + self._cost(len(prompt.encode()), output_tokens) > self._budget:
+        if self._spent() + self._cost(len(prompt.encode()), OUTPUT_TOKENS) > self._budget:
             raise StopNight("stopped: budget")
+        thinking = {"thinkingConfig": {"thinkingLevel": level}} if level else {}
         answer = self._post(
             {
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                "generationConfig": {"maxOutputTokens": output_tokens},
+                "generationConfig": {"maxOutputTokens": OUTPUT_TOKENS, **thinking},
             }
         )
         usage = answer.get("usageMetadata", {})
@@ -96,8 +101,8 @@ class Gemini:
         return text, reason == "MAX_TOKENS"
 
     def ask(self, prompt: str) -> str:
-        for output_tokens in (OUTPUT_TOKENS, OUTPUT_TOKENS * 2):
-            text, cut_off = self._call(prompt, output_tokens)
+        for level in self._levels:
+            text, cut_off = self._call(prompt, level)
             if not cut_off:
                 return text
         raise RuntimeError("the model's answer was cut off twice")

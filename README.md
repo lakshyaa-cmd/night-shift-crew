@@ -39,7 +39,7 @@ The **Learn** step shows the model some of the bugs its tests missed and asks fo
 
 These scores leave out tests that copied their math from the code they test. Such a test catches a bug planted later, but it would pass even if the code were already wrong. They were found in four files after the first results, and with them the scores were 43%, 53% and 52%. The crew now rejects them.
 
-19 files improved, 10 stayed the same, and two never got working tests, so they have no score. Tests still miss about half of the bugs. Files were picked by a rule before any score was known: up to four per repo, those with the most possible ML bugs that can be imported and are small enough to send whole. Some planted bugs don't change what the code does, so 100% isn't possible. On micrograd and einops, where the step was tuned, one run went from 36 to 53 of 82, which is why those don't count here. Every file is in [benchmark/results.json](benchmark/results.json). These scores are from before lessons got a second try and better example tests.
+19 files improved, 10 stayed the same, and two never got working tests, so they have no score. Tests still miss about half of the bugs. Files were picked by a rule before any score was known: up to four per repo, those with the most possible ML bugs that can be imported and are small enough to send whole. Some planted bugs don't change what the code does, so 100% isn't possible. On micrograd and einops, where the step was tuned, one run went from 36 to 53 of 82, which is why those don't count here. Every file is in [benchmark/results.json](benchmark/results.json). These scores are from before lessons got a second try, better example tests, and a model told to think before it answers.
 
 ## How it works
 ```mermaid
